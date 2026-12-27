@@ -1,11 +1,11 @@
 import { Suspense } from "react";
-import { AuthForm } from "@/features/auth";
+import { AuthForm, AuthShell } from "@/features/auth";
 
 export const metadata = { title: "xor" };
 
 export default function Page() {
   return (
-    <Suspense>
+    <Suspense fallback={<AuthShell scene="den" />}>
       <AuthForm mode="forgot" />
     </Suspense>
   );

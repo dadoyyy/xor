@@ -25,7 +25,7 @@ export default function DeleteButton({
   const { confirm, toast } = useFeedback();
   return (
     <button
-      className="btn btn-ghost btn-sm"
+      className="icon-btn hover:!text-coral"
       aria-label={label}
       disabled={busy}
       onClick={async () => {
@@ -44,7 +44,7 @@ export default function DeleteButton({
         }
       }}
     >
-      {busy ? <span className="spinner" aria-hidden /> : <Trash2 size={16} />}
+      {busy ? <span className="spinner" aria-hidden /> : <Trash2 size={18} />}
     </button>
   );
 }

@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { startNavProgress } from "@/components/layout/NavProgress";
 import MaterialPicker, { ChipGroup, type PickableMaterial } from "@/components/ui/MaterialPicker";
 import CorgiLoader from "@/components/mascot/CorgiLoader";
 import InstructionsField from "@/components/ui/InstructionsField";
@@ -62,7 +61,6 @@ export default function NewDeckForm({ roomId, materials }: { roomId: string; mat
         instructions: instructions.trim() || undefined,
       });
       setProgress(100);
-      startNavProgress();
       router.push(`/subjects/${roomId}/flashcards/${body.id}`);
       router.refresh();
     } catch (err) {
@@ -79,53 +77,35 @@ export default function NewDeckForm({ roomId, materials }: { roomId: string; mat
           progress={progress}
           size={140}
         />
-        <p className="mt-3 text-sm text-ink-soft">
-          {jobStage === "reading"
-            ? "Stage 1 of 2 · Reading selected PDF materials…"
-            : `Stage 2 of 2 · Building ${count} flashcards (${difficulty})…`}{" "}
-          Keep this page open.
-        </p>
+        <p className="mt-4 text-ink-soft">{jobStage === "reading" ? "Reading your files." : `Writing ${count} cards.`} Keep this page open.</p>
       </div>
     );
 
   return (
-    <form onSubmit={submit} className="grid grid-cols-1 gap-6">
-      <h2 className="text-2xl font-semibold">New flashcard deck</h2>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="card grid min-w-0 grid-cols-1 content-start gap-6 p-5 sm:p-6">
-          <MaterialPicker materials={materials} selected={selected} onChange={setSelected} />
+    <form onSubmit={submit}>
+      <div className="mt-6 grid grid-cols-1 items-start gap-x-10 gap-y-8 lg:grid-cols-2">
+        <MaterialPicker materials={materials} selected={selected} onChange={setSelected} />
+        <div className="grid min-w-0 grid-cols-1 gap-8">
+          <div>
+            <label className="label" htmlFor="count">How many cards</label>
+            <div className="flex items-center gap-4">
+              <input id="count" type="range" min={5} max={50} step={5} value={count} onChange={(e) => setCount(+e.target.value)} className="h-11 min-w-0 flex-1 accent-[var(--primary)]" />
+              <output htmlFor="count" className="tnum w-12 text-right text-3xl font-extrabold">{count}</output>
+            </div>
+          </div>
+          <ChipGroup label="Level" value={difficulty} onChange={setDifficulty} options={[{ id: "easy", label: "Easy" }, { id: "medium", label: "Medium" }, { id: "hard", label: "Hard" }]} />
+          <div>
+            <label className="label" htmlFor="title">Deck name <span className="font-medium text-ink-soft">(optional)</span></label>
+            <input id="title" className="input" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Chapter 4 terms" />
+          </div>
           <InstructionsField value={instructions} onChange={setInstructions} />
         </div>
-        <div className="card grid min-w-0 grid-cols-1 content-start gap-6 p-5 sm:p-6">
-          <div>
-            <label className="label" htmlFor="count">
-              Number of cards: <span className="text-grape">{count}</span>
-            </label>
-            <input id="count" type="range" min={5} max={50} step={5} value={count} onChange={(e) => setCount(+e.target.value)} className="w-full accent-[var(--grape)]" />
-          </div>
-          <ChipGroup
-            label="Difficulty"
-            value={difficulty}
-            onChange={setDifficulty}
-            options={[
-              { id: "easy", label: "Easy" },
-              { id: "medium", label: "Medium" },
-              { id: "hard", label: "Hard" },
-            ]}
-          />
-          <div>
-            <label className="label" htmlFor="title">
-              Deck name <span className="font-semibold text-ink-soft">(optional)</span>
-            </label>
-            <input id="title" className="input" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Named after the PDF if empty" />
-          </div>
-        </div>
       </div>
-      {error && <p className="rounded-xl border-2 border-coral bg-coral-tint px-3 py-2 text-sm font-semibold">{error}</p>}
-      <button className="btn btn-sun justify-self-start text-lg" disabled={!selected.length}>
-        Make flashcards
-      </button>
+      {error && <p role="alert" className="notice notice-error mt-6">{error}</p>}
+      <div className="mt-8 flex flex-wrap items-center gap-4 border-t border-line pt-5">
+        <button className="btn btn-primary btn-lg max-sm:w-full" disabled={!selected.length}>Make deck</button>
+        <p className="text-ink-soft">{selected.length ? `${count} cards from ${selected.length} ${selected.length === 1 ? "file" : "files"}` : "Pick at least one file."}</p>
+      </div>
     </form>
   );
 }
-

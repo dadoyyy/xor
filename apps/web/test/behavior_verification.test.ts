@@ -534,18 +534,18 @@ test("Design System: Mascot Backdrop System Tokens and Component", () => {
   assert.ok(mascotComponent.includes("resolveDimensions"), "Mascot safely resolves dimensions to numeric pixels");
 });
 
-test("Design System: Floating Sidebar Capsule & Item Highlight Specification", () => {
+test("Design System: Sidebar & Item Highlight Specification", () => {
   const globalsCss = readWebFile("src/styles/globals.css");
   assert.ok(globalsCss.includes("--nav-active-bg: #6D3BE8"), "nav-active-bg token is defined as #6D3BE8");
   assert.ok(globalsCss.includes("--nav-active-bg-soft: #EFE9FF"), "nav-active-bg-soft alternative token exists");
   assert.ok(globalsCss.includes("--nav-inactive: #5B5480"), "nav-inactive token is defined as #5B5480");
   assert.ok(globalsCss.includes("--nav-capsule-shadow: 0 6px 18px rgba(90, 43, 196, 0.10)"), "Lightened capsule shadow token");
-  assert.ok(globalsCss.includes(".nav-capsule-desktop"), "Compact desktop nav-capsule styles exist");
 
   const sidebar = readWebFile("src/components/layout/GlobalSidebar.tsx");
-  assert.ok(sidebar.includes("size-[64px]") || sidebar.includes("rounded-full"), "Desktop items are circular");
-  assert.ok(sidebar.includes("rounded-full"), "Items have full circular radius");
-  assert.ok(sidebar.includes("w-[80px]") || sidebar.includes("w-[84px]"), "Capsule width accommodates circular items");
+  assert.ok(sidebar.includes("nav-panel") && sidebar.includes("bg-primary"), "Desktop navigation is a violet panel");
+  assert.ok(!sidebar.includes("gradient"), "The panel is one flat colour");
+  assert.ok(sidebar.includes("xl:rounded-full"), "Items are pills when the panel is wide");
+  assert.ok(sidebar.includes("w-[92px]") && sidebar.includes("xl:w-[224px]"), "Slim on tablets, wide on laptops");
   assert.ok(!sidebar.includes("uppercase"), "No uppercase transform on nav labels");
   assert.ok(sidebar.includes("Home") && sidebar.includes("Subjects") && sidebar.includes("Calendar") && sidebar.includes("Progress"), "All 4 labels are sentence case");
   assert.ok(sidebar.includes("bg-[var(--nav-active-bg)]"), "Purple background fill on active indicator");
@@ -675,4 +675,61 @@ test("Design System: Browser Tab Title is Strictly 'xor' Everywhere", () => {
 
   const homePage = readWebFile("src/app/(app)/home/page.tsx");
   assert.ok(homePage.includes('title: "xor"'), "Home page title is xor");
+});
+
+test("Import from text: saves no readable copy of the answers, and only editors can save", () => {
+  const route = readWebFile("src/app/api/subjects/[id]/import/route.ts");
+  assert.ok(!route.includes('from("materials")'), "Pasted text is never stored as a file everyone can open");
+  assert.ok(route.includes('requireEdit: action === "commit"'), "Saving needs an editor or the owner");
+  assert.ok(route.includes('from("quizzes").delete()') && route.includes('from("decks").delete()'), "A failed save leaves nothing half made");
+
+  const form = readWebFile("src/features/imports/components/TextImportForm.tsx");
+  assert.ok(form.includes("quizPrompt(") && form.includes("flashcardPrompt("), "The prompts come from shared-utils, next to the text reader");
+  for (const kind of ["flashcards", "quizzes"]) {
+    const page = readWebFile(`src/app/(app)/subjects/[id]/${kind}/new/page.tsx`);
+    assert.ok(page.includes("<TextImportForm") && page.includes("if (!canEdit) redirect("), `New ${kind} offers pasted text, to editors only`);
+  }
+});
+
+test("Subject cards: every cover has a card colour", async () => {
+  const { COVERS } = await import("../src/features/subjects/covers.ts");
+  const look = readWebFile("src/features/subjects/cardLook.ts");
+  for (const c of COVERS) assert.ok(new RegExp(`^  "?${c.id}"?: \\["(violet|sun|lilac|ink)", \\w+Icon\\]`, "m").test(look), `Card look for "${c.id}"`);
+});
+
+test("Taking a quiz: answers show right away, and a ranked try can't be gamed", () => {
+  const taker = readWebFile("src/features/quizzes/components/QuizTaker.tsx");
+  assert.ok(taker.includes('className="quiz-questions"') && taker.includes("<QuizBar"), "One scrolling list under a bar that stays");
+  assert.ok(taker.includes("localStorage.setItem(storageKey"), "Unfinished typing survives a reload");
+  assert.ok(taker.includes("practice={ranked ? null"), "Show answers and Start over are practice only");
+  assert.ok(readWebFile("src/app/(app)/subjects/[id]/quizzes/[quizId]/take/[attemptId]/page.tsx").includes("attempt.counts ? null : practiceKeys(quizId)"), "A ranked try never gets the answers up front");
+
+  const check = readWebFile("src/app/api/attempts/[id]/check/route.ts");
+  assert.ok(check.includes('.insert({ ...row, response: reveal.response') && check.includes('"23505"') && !check.includes("upsert"), "The first answer is saved and never replaced");
+  const tools = readWebFile("src/app/api/attempts/[id]/answers/route.ts");
+  assert.ok(tools.includes("if (attempt.counts) throw new HttpError(403"), "Refused on a ranked try");
+  const submit = readWebFile("src/app/api/attempts/[id]/submit/route.ts");
+  assert.ok(submit.includes("!rows.has(q.id) || isOpenQuestion(qtype)"), "Finishing keeps the checked answers, whatever the browser sends");
+  assert.ok(submit.indexOf("upsert(fresh)") < submit.indexOf("askAI(user.id"), "Answers are saved before the AI is asked");
+  assert.ok(submit.includes("Math.max(row.points, r.points)"), "A second look never lowers a score");
+});
+
+test("Grading without AI", async () => {
+  // Next finds "./questions" without its ending; plain Node needs a hand.
+  const { registerHooks } = await import("node:module");
+  const hooks = registerHooks({ resolve: (name, context, next) => next(/^\.\.?\//.test(name) && !/\.\w+$/.test(name) ? `${name}.ts` : name, context) });
+  const { gradeAnswer, hasAnswer } = await import("../src/utils/gradeAnswer.ts");
+  hooks.deregister();
+  const g = (...a: Parameters<typeof gradeAnswer>) => { const r = gradeAnswer(...a); return r && [r.points, r.right, r.final]; };
+  assert.deepEqual(g("multiple_choice", { index: 2 }, { index: 2 }, 1), [1, true, true]);
+  assert.deepEqual(g("multiple_choice", { index: 0 }, { index: null }, 1), [0, false, true], "No answer is never right");
+  assert.deepEqual(g("true_false", { value: false }, { value: false }, 1), [1, true, true]);
+  assert.deepEqual(g("true_false", { value: false }, null, 1), [0, false, true]);
+  const id = { text: "Mitochondrion", accepted: ["Mitochondria"] };
+  assert.deepEqual(g("identification", id, { text: " the MITOCHONDRIA. " }, 1), [1, true, true]);
+  assert.deepEqual(g("identification", id, { text: "power plant" }, 1), [0, false, false], "The AI gets a second look");
+  assert.deepEqual(g("enumeration", { items: ["Solid", "Liquid", "Gas"] }, { items: ["gas", "gas", "solid"] }, 3), [2, false, false], "The same item counts once");
+  assert.deepEqual(g("matching", { pairs: [1, 0, 2] }, { pairs: [1, 2, 2] }, 3), [2, false, true]);
+  assert.equal(g("essay", { model_answer: "x", rubric: [] } as never, { text: "x" }, 5), null);
+  assert.deepEqual([hasAnswer({ text: "  " }), hasAnswer({ value: false }), hasAnswer({ index: 0 }), hasAnswer({ pairs: [null] })], [false, true, true, false]);
 });

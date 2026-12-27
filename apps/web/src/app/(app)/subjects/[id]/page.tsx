@@ -12,7 +12,7 @@ export default async function RoomHome({
 }) {
   const { id } = await params;
   const { created } = await searchParams;
-  const { supabase, user, isOwner, canEdit, role } = await requireRoom(id);
+  const { supabase, user, isOwner, canEdit } = await requireRoom(id);
 
   // Parallelize seenAt and materials queries
   const [seenAt, matRes] = await Promise.all([
@@ -24,17 +24,9 @@ export default async function RoomHome({
       .order("created_at", { ascending: false }),
   ]);
 
-  let data = matRes.data;
-  if (matRes.error) {
-    const { data: legacyMat } = await supabase
-      .from("materials")
-      .select("id, title, file_path, file_size, status, page_count, error, uploaded_by, created_at, processing_started_at, profiles(username)")
-      .eq("room_id", id)
-      .order("created_at", { ascending: false });
-    if (legacyMat) data = legacyMat;
-  }
+  if (matRes.error) throw new Error(`Failed to load files: ${matRes.error.message}`);
 
-  const materials: MaterialRow[] = (data ?? []).map((m) => ({
+  const materials: MaterialRow[] = (matRes.data ?? []).map((m) => ({
     id: m.id,
     title: m.title,
     filePath: m.file_path,
@@ -57,7 +49,6 @@ export default async function RoomHome({
         meId={user.id}
         isOwner={isOwner}
         canEdit={canEdit}
-        role={role}
         materials={materials}
         justCreated={created === "1" && isOwner}
       />

@@ -1,156 +1,68 @@
 "use client";
-
-import { useState } from "react";
-import { Calendar, Flame, Info } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { HeatmapCell } from "@/services/progressService";
+import { formatDay, weekStart } from "@/utils/dates";
 
-export default function HeatmapView({
-  monthlyCells,
-  yearlyCells,
-  timezone,
-}: {
-  monthlyCells: HeatmapCell[];
-  yearlyCells: HeatmapCell[];
-  timezone: string;
-}) {
-  const [mode, setMode] = useState<"monthly" | "yearly">("yearly");
-  const [hoveredCell, setHoveredCell] = useState<HeatmapCell | null>(null);
+const LEVEL = ["bg-primary-tint", "bg-[color-mix(in_oklab,var(--primary)_35%,white)]", "bg-[color-mix(in_oklab,var(--primary)_68%,white)]", "bg-primary-deep"];
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-  const activeCells = mode === "monthly" ? monthlyCells : yearlyCells;
+/** A year of study days in week columns. Pick a day to see what you did. */
+export default function HeatmapView({ cells }: { cells: HeatmapCell[] }) {
+  // start on a Monday so every row is one weekday
+  const start = cells.findIndex((c) => weekStart(c.date) === c.date);
+  const days = cells.slice(Math.max(0, start));
+  const weeks = Array.from({ length: Math.ceil(days.length / 7) }, (_, i) => days.slice(i * 7, i * 7 + 7));
+  const [picked, setPicked] = useState(days[days.length - 1]);
+  const [today] = useState(days[days.length - 1].date);
+  const scroller = useRef<HTMLDivElement>(null);
+  const studied = days.filter((d) => d.count > 0).length;
+
+  useEffect(() => {
+    scroller.current?.scrollTo({ left: scroller.current.scrollWidth });
+  }, []);
+
+  const did = [picked.quizzes && plural(picked.quizzes, "quiz", "quizzes"), picked.cards && plural(picked.cards, "card"), picked.materials && `${plural(picked.materials, "file")} added`].filter(Boolean);
+  const month = (w: HeatmapCell[]) => new Date(`${w[0].date}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
 
   return (
-    <section className="card p-6 relative">
-      {/* Header with Mode Toggle & Legend */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b-2 border-line pb-4">
-        <div className="flex items-center gap-2.5">
-          <Flame size={22} className="text-coral shrink-0" />
-          <div>
-            <h2 className="font-display text-lg font-bold">Study Activity Heatmap</h2>
-            <p className="text-xs text-ink-soft">
-              Track your daily learning consistency in your local timezone ({timezone}).
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-4">
-          {/* Mode Switcher */}
-          <div className="inline-flex rounded-full border border-line bg-paper p-0.5">
-            <button
-              type="button"
-              onClick={() => setMode("monthly")}
-              className={`rounded-full px-3 py-1 font-display text-xs font-bold transition-all ${
-                mode === "monthly"
-                  ? "bg-grape text-white"
-                  : "text-ink-soft hover:text-ink"
-              }`}
-            >
-              Monthly (30d)
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("yearly")}
-              className={`rounded-full px-3 py-1 font-display text-xs font-bold transition-all ${
-                mode === "yearly"
-                  ? "bg-grape text-white"
-                  : "text-ink-soft hover:text-ink"
-              }`}
-            >
-              Yearly (52w)
-            </button>
-          </div>
-
-          {/* Color Legend */}
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-soft">
-            <span>Less</span>
-            <span className="size-3 rounded-xs border border-line bg-paper" title="0 actions" />
-            <span className="size-3 rounded-xs bg-grape-tint" title="1 action" />
-            <span className="size-3 rounded-xs bg-grape/60" title="2-4 actions" />
-            <span className="size-3 rounded-xs bg-grape" title="5+ actions" />
-            <span>More</span>
-          </div>
-        </div>
+    <section className="card p-5 sm:p-6" aria-labelledby="year">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <h2 id="year" className="text-xl">Your year</h2>
+        <p className="tnum text-ink-soft">{plural(studied, "day")} studied</p>
       </div>
-
-      {/* Heatmap Grid */}
-      <div className="mt-5 overflow-x-auto pb-3">
-        {activeCells.length > 0 ? (
-          <div
-            className={`inline-grid grid-flow-col gap-1.5 min-w-max p-1 ${
-              mode === "monthly" ? "grid-rows-5" : "grid-rows-7"
-            }`}
-          >
-            {activeCells.map((cell) => {
-              const bgClass =
-                cell.level === 3
-                  ? "bg-grape text-white ring-1 ring-grape/40"
-                  : cell.level === 2
-                    ? "bg-grape/60 text-white"
-                    : cell.level === 1
-                      ? "bg-grape-tint border border-grape/30"
-                      : "bg-paper border border-line";
-
-              return (
-                <div
-                  key={cell.date}
-                  onMouseEnter={() => setHoveredCell(cell)}
-                  onMouseLeave={() => setHoveredCell((cur) => (cur?.date === cell.date ? null : cur))}
-                  className={`size-3.5 sm:size-4 rounded-xs transition-transform hover:scale-135 hover:z-10 cursor-pointer ${bgClass}`}
+      <div ref={scroller} className="no-scrollbar -mx-1 mt-4 overflow-x-auto px-1 pb-1">
+        <div className="flex min-w-max gap-[3px] sm:gap-1 xl:min-w-0">
+          {weeks.map((w, i) => (
+            <div key={w[0].date} className="grid flex-1 content-start gap-[3px] sm:gap-1">
+              <span aria-hidden className="h-5 w-0 whitespace-nowrap text-sm text-ink-soft">{(i === 0 ? weeks[1] && month(w) === month(weeks[1]) : month(w) !== month(weeks[i - 1])) && i < weeks.length - 1 ? month(w) : ""}</span>
+              {w.map((d) => (
+                <button
+                  key={d.date}
+                  type="button"
+                  tabIndex={d.date === picked.date ? 0 : -1}
+                  onClick={() => setPicked(d)}
+                  onPointerEnter={(e) => e.pointerType === "mouse" && setPicked(d)}
+                  onKeyDown={(e) => {
+                    const step = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 }[e.key];
+                    const next = step && days[days.indexOf(d) + step];
+                    if (!next) return;
+                    e.preventDefault();
+                    setPicked(next);
+                    scroller.current?.querySelector<HTMLElement>(`[data-day="${next.date}"]`)?.focus();
+                  }}
+                  data-day={d.date}
+                  aria-label={`${formatDay(d.date)}, ${d.count ? `${d.count} things studied` : "no studying"}`}
+                  className={`aspect-square w-3.5 rounded-[4px] xl:w-full ${LEVEL[d.level]} ${d.date === picked.date ? "outline-2 outline-offset-1 outline-ink" : ""}`}
                 />
-              );
-            })}
-          </div>
-        ) : (
-          <div className="py-8 text-center text-xs text-ink-soft">
-            No study activity recorded yet. Take a quiz or review flashcards to light up your grid!
-          </div>
-        )}
+              ))}
+            </div>
+          ))}
+        </div>
       </div>
-
-      {/* Dynamic Hover Tooltip Bar */}
-      <div className="min-h-[2rem] pt-2 border-t border-line/50 flex items-center justify-between text-xs text-ink-soft">
-        {hoveredCell ? (
-          <div className="flex flex-wrap items-center gap-3 animate-in fade-in duration-100">
-            <span className="font-bold text-ink flex items-center gap-1">
-              <Calendar size={13} className="text-grape" />
-              {hoveredCell.date}
-            </span>
-            <span className="chip border-line bg-lilac/30 text-[11px] font-semibold">
-              {hoveredCell.count} total {hoveredCell.count === 1 ? "activity" : "activities"}
-            </span>
-            {hoveredCell.quizzes > 0 && (
-              <span className="text-ink font-medium">
-                {hoveredCell.quizzes} {hoveredCell.quizzes === 1 ? "quiz" : "quizzes"}
-              </span>
-            )}
-            {hoveredCell.cards > 0 && (
-              <span className="text-ink font-medium">
-                {hoveredCell.cards} cards reviewed
-              </span>
-            )}
-            {hoveredCell.materials > 0 && (
-              <span className="text-ink font-medium">
-                {hoveredCell.materials} materials added
-              </span>
-            )}
-            {hoveredCell.points > 0 && (
-              <span className="text-coral font-bold">
-                +{hoveredCell.points} pts
-              </span>
-            )}
-            {hoveredCell.qualifies && (
-              <span className="chip border-coral/30 bg-coral/10 text-coral text-[11px] font-bold">
-                Streak Qualified
-              </span>
-            )}
-          </div>
-        ) : (
-          <div className="flex items-center gap-1.5 text-ink-soft/80">
-            <Info size={13} />
-            <span>Hover over any day square to see details of your quizzes, flashcards, and uploads.</span>
-          </div>
-        )}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line pt-3.5">
+        <p aria-live="polite"><span className="font-bold">{picked.date === today ? "Today" : formatDay(picked.date)}</span> <span className="text-ink-soft">{did.length ? did.join(", ") : "No studying"}</span></p>
+        <p className="flex items-center gap-1.5 text-sm text-ink-soft" aria-hidden>Less {LEVEL.map((c) => <span key={c} className={`size-3.5 rounded-[4px] ${c}`} />)} More</p>
       </div>
     </section>
   );
 }
-

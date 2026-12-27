@@ -1,195 +1,78 @@
 "use client";
-
 import { useEffect, useRef, useState } from "react";
-import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
-import { ChevronLeft, Search } from "lucide-react";
+import Image from "next/image";
+import { usePathname, useRouter } from "next/navigation";
+import { CaretLeftIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import UserMenu from "@/components/layout/UserMenu";
+import { CORGI_ASSETS } from "@/lib/mascot/assets";
 import StreakBadge, { type StreakData } from "./StreakBadge";
 
-export default function TopBar({
-  username,
-  streak,
-}: {
-  username: string;
-  leading?: React.ReactNode;
-  streak?: StreakData | null;
-  onToggleMobile?: () => void;
-}) {
+export default function TopBar({ username, streak }: { username: string; streak?: StreakData | null }) {
   const router = useRouter();
   const pathname = usePathname();
   const [query, setQuery] = useState("");
-  const [optimisticTabHref, setOptimisticTabHref] = useState<string | null>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const inSubject = /^\/subjects\/[^/]+/.test(pathname);
 
-  // Sync optimistic tab when real pathname updates
   useEffect(() => {
-    setOptimisticTabHref(null);
-  }, [pathname]);
-
-  // Mount effect verification logging
-  useEffect(() => {
-    console.log("[xor:shell] TopBar mounted");
-    return () => console.log("[xor:shell] TopBar UNMOUNTED");
-  }, []);
-
-  // Keyboard shortcut '/' to focus global search
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.key === "/" &&
-        document.activeElement?.tagName !== "INPUT" &&
-        document.activeElement?.tagName !== "TEXTAREA"
-      ) {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-      }
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || t?.closest("input, textarea, select, [contenteditable=true], [role=dialog]")) return;
+      e.preventDefault();
+      input.current?.focus();
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Sync initial query from URL search params if on /subjects
+  // The Subjects page owns the query while it is open; clearing it there clears it here.
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const sp = new URLSearchParams(window.location.search).get("search");
-      if (sp) {
-        setQuery(sp);
-      }
-    }
+    setQuery(pathname === "/subjects" ? new URLSearchParams(window.location.search).get("search") ?? "" : "");
+    const sync = (e: Event) => setQuery((e as CustomEvent<string>).detail ?? "");
+    window.addEventListener("xor:global-search", sync);
+    return () => window.removeEventListener("xor:global-search", sync);
   }, [pathname]);
 
-  const onQueryChange = (val: string) => {
-    setQuery(val);
-    window.dispatchEvent(new CustomEvent("xor:global-search", { detail: val }));
-    if (pathname === "/subjects") {
-      const url = val ? `/subjects?search=${encodeURIComponent(val)}` : "/subjects";
-      window.history.replaceState(null, "", url);
-    }
-  };
-
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (pathname !== "/subjects") {
-      router.push(`/subjects?search=${encodeURIComponent(query.trim())}`);
-    }
-  };
-
-  // Detect subject context from URL
-  const subjectMatch = pathname.match(/^\/(?:subjects|rooms)\/([a-zA-Z0-9_-]+)/);
-  const subjectId = subjectMatch ? subjectMatch[1] : null;
-
-  // Derive human-readable page title when not in a subject
-  let pageTitle = "Home";
-  if (pathname.startsWith("/subjects")) pageTitle = "Subjects";
-  else if (pathname.startsWith("/calendar")) pageTitle = "Academic Calendar";
-  else if (pathname.startsWith("/progress")) pageTitle = "Your Progress";
-
-  const activeTabPath = optimisticTabHref ?? pathname;
-
-  const subjectTabs = subjectId
-    ? [
-        {
-          label: "MATERIALS",
-          href: `/subjects/${subjectId}`,
-          isActive: activeTabPath === `/subjects/${subjectId}` || activeTabPath === `/rooms/${subjectId}`,
-        },
-        {
-          label: "FLASHCARDS",
-          href: `/subjects/${subjectId}/flashcards`,
-          isActive: activeTabPath.startsWith(`/subjects/${subjectId}/flashcards`) || activeTabPath.startsWith(`/rooms/${subjectId}/flashcards`),
-        },
-        {
-          label: "QUIZZES",
-          href: `/subjects/${subjectId}/quizzes`,
-          isActive: activeTabPath.startsWith(`/subjects/${subjectId}/quizzes`) || activeTabPath.startsWith(`/rooms/${subjectId}/quizzes`),
-        },
-        {
-          label: "LEADERBOARD",
-          href: `/subjects/${subjectId}/leaderboard`,
-          isActive: activeTabPath.startsWith(`/subjects/${subjectId}/leaderboard`) || activeTabPath.startsWith(`/rooms/${subjectId}/leaderboard`),
-        },
-        {
-          label: "MEMBERS & INVITES",
-          href: `/subjects/${subjectId}/sharing`,
-          isActive:
-            activeTabPath.startsWith(`/subjects/${subjectId}/sharing`) ||
-            activeTabPath.startsWith(`/subjects/${subjectId}/members`) ||
-            activeTabPath.startsWith(`/rooms/${subjectId}/sharing`) ||
-            activeTabPath.startsWith(`/rooms/${subjectId}/members`),
-        },
-      ]
-    : [];
+  function change(value: string) {
+    setQuery(value);
+    if (pathname !== "/subjects") return;
+    window.dispatchEvent(new CustomEvent("xor:global-search", { detail: value }));
+    window.history.replaceState(null, "", value ? `/subjects?search=${encodeURIComponent(value)}` : "/subjects");
+  }
 
   return (
-    <header
-      data-topbar="true"
-      aria-label="Top navigation bar"
-      className="flex h-14 sm:h-16 w-full shrink-0 items-center justify-between px-3 sm:px-4 text-[var(--shell-fg)] select-none z-30"
-    >
-      {/* Left: Back button in subject OR page title */}
-      <div className="flex items-center gap-3 shrink-0 min-w-0">
-        {subjectId ? (
-          <Link
-            href="/subjects"
-            prefetch={true}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--shell-surface)] hover:bg-white text-[var(--shell-fg)] border border-[rgba(43,27,90,0.12)] text-xs font-bold transition active:scale-95 shadow-none"
-          >
-            <ChevronLeft size={16} />
-            <span>Back</span>
-          </Link>
-        ) : (
-          <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-[var(--shell-fg)] truncate">
-            {pageTitle}
-          </h1>
-        )}
-      </div>
-
-      {/* Center: Subject section tabs on the frame */}
-      {subjectId && (
-        <nav
-          aria-label="Subject section tabs"
-          className="flex items-center gap-3 sm:gap-5 lg:gap-6 overflow-x-auto no-scrollbar py-1 px-1 max-w-[50vw] sm:max-w-none"
-        >
-          {subjectTabs.map((tab) => (
-            <Link
-              key={tab.label}
-              href={tab.href}
-              prefetch={true}
-              onClick={() => setOptimisticTabHref(tab.href)}
-              className={`text-xs tracking-[0.06em] uppercase whitespace-nowrap transition-all pb-1 shrink-0 ${
-                tab.isActive
-                  ? "font-bold text-[var(--shell-fg)] border-b-2 border-[var(--shell-accent)]"
-                  : "font-semibold text-[var(--shell-muted)] hover:text-[var(--shell-fg)]"
-              }`}
-            >
-              {tab.label}
-            </Link>
-          ))}
-        </nav>
+    <header className="relative z-20 flex h-16 shrink-0 items-center gap-2 px-3 sm:gap-3 md:h-[72px] md:px-1" style={{ viewTransitionName: "app-topbar" }}>
+      {inSubject ? (
+        <Link href="/subjects" transitionTypes={["nav-back"]} className="btn btn-ghost -ml-1 px-3 hover:!bg-canvas-deep">
+          <CaretLeftIcon size={20} weight="bold" /> <span className="max-sm:sr-only">All subjects</span>
+        </Link>
+      ) : (
+        <Link href="/home" aria-label="xor home" className="shrink-0 md:hidden">
+          <Image src={CORGI_ASSETS["logo-icon"].src} alt="" width={40} height={40} unoptimized className="app-logo size-10" />
+        </Link>
       )}
-
-      {/* Right: Global Search on frame + Streak Badge + User Menu */}
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-        <form onSubmit={handleSearch} className="relative hidden sm:block">
-          <Search
-            size={14}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--shell-muted)]"
-          />
-          <input
-            ref={searchInputRef}
-            type="search"
-            value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
-            placeholder="Search subjects... (/)"
-            className="w-36 sm:w-48 lg:w-56 h-8 rounded-full border border-[rgba(43,27,90,0.12)] bg-[var(--shell-surface)] pl-8 pr-3 text-xs text-[var(--shell-fg)] placeholder:text-[var(--shell-muted)] transition-all focus:bg-white focus:border-[var(--shell-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--shell-accent)]/30"
-          />
-        </form>
-
-        <div className="streak-frame-badge">
-          <StreakBadge streak={streak} />
-        </div>
-
+      <form
+        role="search"
+        className="relative min-w-0 flex-1 md:max-w-sm"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (pathname !== "/subjects") router.push(query.trim() ? `/subjects?search=${encodeURIComponent(query.trim())}` : "/subjects");
+        }}
+      >
+        <MagnifyingGlassIcon size={20} weight="bold" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-soft" />
+        <input
+          ref={input}
+          type="search"
+          value={query}
+          onChange={(e) => change(e.target.value)}
+          aria-label="Search your subjects"
+          placeholder="Search subjects"
+          className="h-11 w-full rounded-full border border-transparent bg-surface pl-10 pr-3 text-base sm:pl-11 text-ellipsis outline-none placeholder:text-ink-soft focus:border-primary"
+        />
+      </form>
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        <StreakBadge streak={streak} />
         <UserMenu username={username} />
       </div>
     </header>

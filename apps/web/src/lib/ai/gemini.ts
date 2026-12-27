@@ -685,10 +685,4 @@ ${blocks}`;
   });
 }
 
-/** Quick local check before asking the AI (saves quota for exact matches). */
-export function localTextMatch(expected: { text: string; accepted: string[] }, response: string) {
-  const r = normalize(response);
-  if (!r) return false;
-  return expected.accepted.some((a) => normalize(a) === r) || normalize(expected.text) === r;
-}
 

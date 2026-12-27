@@ -1,8 +1,7 @@
-export { default as MembersClient } from "./components/MembersClient";
 export { default as SharingClient } from "./components/SharingClient";
 export { default as TransferOwnershipDialog } from "./components/TransferOwnershipDialog";
 export type { MemberRow } from "./types";
-export { avatarCls, formatJoinedDate, initials } from "./utils";
+export { formatJoinedDate } from "./utils";
 export {
   deleteRoom,
   deleteSubject,

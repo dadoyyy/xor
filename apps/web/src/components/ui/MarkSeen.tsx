@@ -1,4 +1,5 @@
 "use client";
+import { noteChange } from "@/lib/copyAge";
 import { useEffect } from "react";
 import { SEEN_EVENT, type Section } from "@/hooks/useRoomUpdates";
 import { createClient } from "@/lib/supabase/client";
@@ -10,6 +11,7 @@ export default function MarkSeen({ roomId, section }: { roomId: string; section:
     createClient()
       .rpc("mark_subject_seen", { p_subject: roomId, p_section: section })
       .then(() => {
+        noteChange();
         if (!cancelled) window.dispatchEvent(new Event(SEEN_EVENT));
       });
     return () => {

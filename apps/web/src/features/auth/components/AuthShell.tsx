@@ -1,122 +1,46 @@
+import { ViewTransition } from "react";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
-import Mascot, { Logo } from "@/components/ui/Mascot";
-import type { Mood } from "@/components/ui/Mascot";
-import type { SignupCorgiState } from "@/lib/mascot/signup";
+import { Logo } from "@/components/ui/Mascot";
+import AuthPreview, { type AuthSceneName } from "./AuthPreview";
 
-const LEFT_PANE_FEATURES: Array<{
-  title: string;
-  body: string;
-  mood: Mood;
-  accent: string;
-}> = [
-  {
-    title: "PDFs & Formatted Text Import",
-    body: "Upload lecture slides or paste Q&A flashcards, Multiple Choice, and Fill-in-the-Blank sets.",
-    mood: "upload-pdf",
-    accent: "border-grape",
-  },
-  {
-    title: "Mixed Quizzes & Instant Grading",
-    body: "Practice Multiple Choice and Fill-in-the-Blank items together with auto-verified answers.",
-    mood: "quiz-time",
-    accent: "border-sun-deep",
-  },
-  {
-    title: "Personal Calendar & Backlogs",
-    body: "Keep project milestones, study backlogs, and assignment due dates on one schedule.",
-    mood: "thinking",
-    accent: "border-grape",
-  },
-  {
-    title: "GitHub-Style Monthly Streaks",
-    body: "Light up your daily activity grid, climb room leaderboards, and earn Corgi badges.",
-    mood: "streak-7",
-    accent: "border-sun-deep",
-  },
-];
+/** Coming back is violet. Joining is yellow. */
+const LOOK = {
+  den: { page: "bg-canvas", panel: "text-primary", title: "text-white" },
+  door: { page: "bg-sun-tint", panel: "text-sun", title: "text-ink" },
+};
 
-/** Full-screen split layout for sign-in / sign-up pages: fits within 100dvh with zero scrolling on desktop. */
-export default function AuthShell({
-  children,
-}: {
-  children: React.ReactNode;
-  mood?: Mood;
-  corgiState?: SignupCorgiState;
-}) {
+/**
+ * Sign-in pages: one card, with what xor does on one side and the form on the other. Never scrolls.
+ * Without a title it is the empty card, shown for the moment before the form is ready.
+ */
+export default function AuthShell({ children, scene = "den", title, home = "/" }: { children?: React.ReactNode; scene?: AuthSceneName; title?: string; home?: string }) {
+  const c = LOOK[scene];
+  const ease = "transition-colors duration-500";
   return (
-    <div className="grid min-h-dvh bg-sky text-ink lg:h-dvh lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:overflow-hidden">
-      {/* Left Pane (Desktop): Interactive Standing Corgi + Cartoon Information Panel */}
-      <aside className="relative hidden overflow-hidden border-r-2 border-line bg-lilac lg:flex lg:flex-col lg:justify-between lg:px-12 lg:py-9 xl:px-16 xl:py-11">
-        {/* Decorative soft pastel circles */}
-        <span
-          aria-hidden
-          className="pointer-events-none absolute -right-20 -top-20 size-64 rounded-full bg-sun-tint"
-        />
-        <span
-          aria-hidden
-          className="pointer-events-none absolute -bottom-24 -left-16 size-72 rounded-full bg-grape-tint"
-        />
+    <div className={`auth relative grid h-dvh place-items-center overflow-hidden ${ease} ${c.page}`}>
+      <div className="auth-card relative flex size-full flex-col overflow-hidden bg-surface [--gap:2.5rem] [@media(max-height:480px)]:[--gap:1rem] side:h-[min(100dvh-var(--gap),46rem)] side:w-[min(100%-2.5rem,76rem)] side:flex-row side:rounded-sheet">
+        <div className="relative min-h-0 flex-1 side:w-[58%] side:flex-none">
+          {/* One calm curve: along the bottom on tall screens, down the side on wide ones. */}
+          <ViewTransition name="welcome-panel" share="morph" default="none">
+            <div className="auth-panel absolute inset-0">
+              <svg aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none" className={`absolute inset-0 size-full fill-current side:hidden ${ease} ${c.panel}`}><path d="M0 0H100V93Q50 106 0 93Z" /></svg>
+              <svg aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none" className={`absolute inset-0 hidden size-full fill-current side:block ${ease} ${c.panel}`}><path d="M0 0H91Q106 50 91 100H0Z" /></svg>
+            </div>
+          </ViewTransition>
 
-        {/* Top Logo */}
-        <div className="relative z-10">
-          <Link href="/" aria-label="xor home">
-            <Logo size={38} />
-          </Link>
-        </div>
-
-        {/* Center Headline + 4 Concise Feature Items */}
-        <div className="relative z-10 my-auto max-w-lg">
-          <h1 className="font-display text-4xl font-bold leading-[1.06] text-ink xl:text-5xl">
-            Study smarter,
-            <br />
-            <span className="text-grape">one streak</span> at a time.
-          </h1>
-
-          <div className="mt-6 space-y-3.5">
-            {LEFT_PANE_FEATURES.map((item) => (
-              <div
-                key={item.title}
-                className={`flex items-center gap-3.5 border-l-4 ${item.accent} pl-3.5`}
-              >
-                <div className="shrink-0 rounded-xl border-2 border-line bg-paper p-1">
-                  <Mascot mood={item.mood} size={34} withBackdrop={false} />
-                </div>
-                <div>
-                  <h2 className="font-display text-sm font-bold text-ink xl:text-base">
-                    {item.title}
-                  </h2>
-                  <p className="text-xs leading-snug text-ink-soft xl:text-sm">{item.body}</p>
-                </div>
-              </div>
-            ))}
+          <div className="over-panel relative flex h-full flex-col side:pr-[6%]">
+            <div className="flex items-center gap-4 px-4 pt-3 side:px-9 side:pt-7">
+              <Link href={home} aria-label="xor home" className={`auth-logo flex min-h-11 items-center rounded-xl [&_img]:rounded-[23%] [&_img]:ring-2 [&_img]:ring-white ${ease} ${c.title}`}><Logo size={34} /></Link>
+            </div>
+            <p className={`auth-title hidden max-w-[27ch] text-balance px-9 pt-3 font-display text-3xl font-semibold leading-[1.12] tracking-tight side:block lg:text-[2.375rem] ${ease} ${c.title}`}>{title}</p>
+            <div className="preview-room relative min-h-0 flex-1">{title && <AuthPreview scene={scene} />}</div>
           </div>
         </div>
 
-        {/* Minimal Spacer for Visual Balance */}
-        <div className="relative z-10 text-xs font-semibold text-ink-soft">
-          Private subjects · Smart imports · Personal planner
-        </div>
-      </aside>
-
-      {/* Right Pane: Centered Auth Card Panel */}
-      <main className="flex min-h-dvh flex-col justify-center bg-paper px-4 py-6 sm:px-8 lg:h-dvh lg:min-h-0 lg:px-12 xl:px-16">
-        <div className="mx-auto w-full max-w-md">
-          <div className="mb-3 flex items-center justify-between">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 font-display text-sm font-semibold text-ink-soft transition-colors hover:text-grape"
-            >
-              <ArrowLeft size={16} /> Back to home
-            </Link>
-            <Link href="/" aria-label="xor home" className="lg:hidden">
-              <Logo size={34} />
-            </Link>
-          </div>
-
-          {children}
-        </div>
-      </main>
+        <main className="auth-form relative flex shrink-0 flex-col overflow-y-auto px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-2 side:min-w-0 side:flex-1 side:px-7 side:py-6 lg:pl-6 lg:pr-14">
+          <div className="mx-auto my-auto w-full max-w-sm">{children}</div>
+        </main>
+      </div>
     </div>
   );
 }

@@ -1,152 +1,106 @@
 "use client";
-import { useState } from "react";
+import { ViewTransition, useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Copy, Crown, Edit3, Eye, UserPlus } from "lucide-react";
-import { useRoomUpdates } from "@/hooks/useRoomUpdates";
+import { usePathname } from "next/navigation";
+import { Check, Files, Layers, ListChecks, Trophy, UserPlus, Users } from "lucide-react";
+import { AvatarStack } from "@/components/ui/Avatars";
+import { CountBadge } from "@/components/ui/Badges";
 import { useFeedback } from "@/components/ui/Feedback";
+import { useRoomUpdates } from "@/hooks/useRoomUpdates";
+import type { SubjectRole } from "@/types/subject";
+import { cardLook } from "@/features/subjects/cardLook";
 
-export type MemberSummary = {
-  userId: string;
-  username: string;
-};
-
-export default function RoomChrome({
-  roomId,
-  name,
-  description,
-  isOwner,
-  canEdit = false,
-  username,
-  members = [],
-  shareKey = null,
-  children,
-}: {
+export type RoomChromeProps = {
   roomId: string;
   name: string;
   description: string | null;
+  cover: string | null;
+  role: SubjectRole;
   isOwner: boolean;
-  canEdit?: boolean;
-  username: string;
-  members?: MemberSummary[];
-  shareKey?: string | null;
+  members: string[];
+  memberCount: number;
+  shareKey: string | null;
   children: React.ReactNode;
-}) {
+};
+
+const TABS = [
+  { label: "Files", path: "", section: "materials", icon: Files },
+  { label: "Flashcards", path: "/flashcards", section: "flashcards", icon: Layers },
+  { label: "Quizzes", path: "/quizzes", section: "quizzes", icon: ListChecks },
+  { label: "Ranking", path: "/leaderboard", section: "leaderboard", icon: Trophy },
+  { label: "Members", path: "/sharing", section: "members", icon: Users },
+] as const;
+
+export default function RoomChrome({ roomId, name, description, cover, role, members, memberCount, shareKey, children }: RoomChromeProps) {
+  const pathname = usePathname();
   const updates = useRoomUpdates(roomId);
   const { toast } = useFeedback();
   const [copied, setCopied] = useState(false);
+  const [pressed, setPressed] = useState<string | null>(null);
+  const { tone, Icon } = cardLook({ id: roomId, name, cover });
+  const base = `/subjects/${roomId}`;
+  const path = pressed ?? pathname;
+  const active = TABS.findLastIndex((t) => (t.path ? path.startsWith(base + t.path) : true));
+  // Answering a quiz gets the whole sheet.
+  const focused = /\/quizzes\/[^/]+\/take\//.test(pathname);
+  // One quiz, deck or form: the big subject header steps aside so the work starts at the top.
+  const inside = /\/(quizzes|flashcards)\/[^/]+/.test(path);
 
-  const inviteLink =
-    typeof window !== "undefined" && shareKey
-      ? `${window.location.origin}/join/${shareKey}`
-      : "";
+  useEffect(() => setPressed(null), [pathname]);
 
-  async function handleCopyInvite() {
-    if (!inviteLink && !shareKey) return;
+  async function copyInvite() {
     try {
-      const textToCopy = inviteLink || shareKey || "";
-      await navigator.clipboard.writeText(textToCopy);
+      await navigator.clipboard.writeText(`${window.location.origin}/join/${shareKey}`);
       setCopied(true);
-      toast({
-        title: "Invite link copied!",
-        body: "Share this link with classmates so they can join this subject.",
-      });
       setTimeout(() => setCopied(false), 2000);
+      toast({ title: "Invite link copied", body: "Send it to your classmates." });
     } catch {
-      toast({
-        title: `Invite key: ${shareKey}`,
-        body: "Copy this key to share with friends.",
-      });
+      toast({ kind: "info", title: `Key: ${shareKey}`, body: "Your browser blocked copying. Share this key instead." });
     }
   }
 
-  // Display up to 4 avatar bubbles
-  const visibleMembers = members.slice(0, 4);
-  const overflowCount = members.length > 4 ? members.length - 4 : 0;
-
-  const roleLabel = isOwner ? "Owner" : canEdit ? "Editor" : "Viewer";
-  const RoleIcon = isOwner ? Crown : canEdit ? Edit3 : Eye;
-  const roleClass = isOwner
-    ? "bg-[#FFF1C2] text-ink"
-    : canEdit
-      ? "bg-[#EFE9FF] text-[#6D3BE8]"
-      : "bg-[#F7F5FF] text-ink-soft";
-
+  if (focused) return <div className="page max-md:-mb-24 max-md:flex max-md:min-h-[calc(100dvh-4rem)] max-md:flex-col max-md:!pb-0 max-md:*:flex max-md:*:flex-1 max-md:*:flex-col">{children}</div>;
   return (
-    <div className="mx-auto max-w-6xl w-full pb-16 pt-3 px-3 sm:px-6">
-      {/* Compact Subject Header Inside Sheet */}
-      <div className="rounded-[20px] bg-[#F7F5FF] p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between shadow-none select-none">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-ink truncate">
-              {name}
-            </h1>
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${roleClass}`}
-            >
-              <RoleIcon size={12} />
-              <span>{roleLabel}</span>
-            </span>
+    <div className="page">
+      {inside ? <p className="truncate text-lg font-bold max-sm:hidden">{name}</p> : <ViewTransition name={`cover-${roomId}`} share="morph" default="none">
+        <header className="subject-head" data-tone={tone}>
+          <span aria-hidden className="subject-card-art"><Icon weight="fill" /></span>
+          <h1 className="max-sm:line-clamp-3">{name}</h1>
+          {description && <p className="subject-head-text max-sm:hidden">{description}</p>}
+          <div className="subject-head-foot">
+            <Link href={`${base}/sharing`} className="rounded-full" aria-label={`${memberCount} members. You are ${role === "owner" ? "the owner" : role === "editor" ? "an editor" : "a viewer"}.`}>
+              <span className="sm:hidden"><AvatarStack names={members.slice(0, 2)} total={memberCount} size={32} /></span>
+              <span className="max-sm:hidden"><AvatarStack names={members} total={memberCount} size={36} /></span>
+            </Link>
+            {shareKey && (
+              <button type="button" onClick={copyInvite} className="btn subject-head-invite">
+                {copied ? <Check size={18} /> : <UserPlus size={18} />} <span>{copied ? "Copied" : <>Invite<span className="max-lg:hidden"> classmates</span></>}</span>
+              </button>
+            )}
           </div>
-          {description && (
-            <p className="mt-1 text-xs sm:text-sm text-ink-soft line-clamp-1 max-w-2xl">
-              {description}
-            </p>
-          )}
-        </div>
+        </header>
+      </ViewTransition>}
 
-        {/* Right Header Controls: Member Avatars + Compact Invite Button */}
-        <div className="flex items-center gap-3 shrink-0 flex-wrap">
-          {/* Overlapping Member Avatars */}
-          {members.length > 0 && (
-            <div
-              className="flex items-center -space-x-2"
-              title={`${members.length} member${members.length === 1 ? "" : "s"}`}
-            >
-              {visibleMembers.map((m) => (
-                <div
-                  key={m.userId}
-                  className="flex size-7 sm:size-8 items-center justify-center rounded-full bg-white font-display text-[11px] font-bold text-[#6D3BE8] ring-2 ring-[#F7F5FF]"
-                  title={m.username}
-                >
-                  {m.username.charAt(0).toUpperCase()}
-                </div>
-              ))}
-              {overflowCount > 0 && (
-                <div className="flex size-7 sm:size-8 items-center justify-center rounded-full bg-[#6D3BE8] text-white font-display text-[10px] font-bold ring-2 ring-[#F7F5FF]">
-                  +{overflowCount}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Invite Actions (Owner & Editors) */}
-          {(canEdit || isOwner) && shareKey && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleCopyInvite}
-                className="btn btn-primary btn-sm flex items-center gap-1.5 text-xs shadow-none"
-              >
-                <UserPlus size={14} />
-                <span>Invite friends</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCopyInvite}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 font-mono text-xs font-bold text-ink-soft hover:text-[#6D3BE8] transition-colors"
-                title="Click to copy invite link"
-              >
-                <span>{shareKey}</span>
-                {copied ? <Check size={13} className="text-mint" /> : <Copy size={13} />}
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Tab Content Body */}
-      <div className="mt-4 sm:mt-6">{children}</div>
+      <nav aria-label="Subject" className={`relative grid grid-cols-5 border-b border-line lg:flex ${inside ? "mt-1 max-sm:hidden" : "mt-2 sm:mt-3"}`}>
+        {TABS.map(({ label, path: p, section, icon: Icon }, i) => (
+          <Link
+            key={label}
+            href={base + p}
+            onClick={() => setPressed(base + p)}
+            aria-current={i === active ? "page" : undefined}
+            className={`relative flex min-h-14 items-center justify-center gap-1 rounded-t-xl font-semibold transition-colors max-lg:flex-col max-lg:text-[0.8125rem] max-lg:leading-none sm:max-lg:text-sm lg:min-h-12 lg:gap-2 lg:px-4 ${i === active ? "text-primary" : "text-ink-soft hover:text-ink"}`}
+          >
+            <Icon size={20} className="lg:size-[18px]" /> {label}
+            {i !== active && <span className="max-lg:absolute max-lg:left-1/2 max-lg:top-0.5 max-lg:ml-1"><CountBadge count={updates[section] ?? 0} /></span>}
+            {i === active && (
+              <ViewTransition name="subject-tab" share="slide" default="none">
+                <span aria-hidden className="absolute inset-x-2 -bottom-px h-[3px] rounded-full bg-primary" />
+              </ViewTransition>
+            )}
+          </Link>
+        ))}
+      </nav>
+      <div className={inside ? "sm:mt-6" : "mt-6"}>{children}</div>
     </div>
   );
 }

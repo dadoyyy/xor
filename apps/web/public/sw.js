@@ -1,10 +1,11 @@
 // xor service worker: makes the app installable and shows a friendly
 // offline page. It never caches API calls or your private data.
-const CACHE = "xor-v2";
+const CACHE = "xor-v4";
+// Local script names don't change when the code does, so saved copies go stale.
+const LOCAL = ["localhost", "127.0.0.1"].includes(self.location.hostname);
 const SHELL = [
   "/offline",
   "/icons/icon-192.png",
-  "/icons/icon.svg",
   "/mascot/sleepy.webp",
   "/mascot/thinking.webp",
 ];
@@ -24,7 +25,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
-  if (req.method !== "GET") return;
+  if (LOCAL || req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 

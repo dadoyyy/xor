@@ -1,133 +1,54 @@
 "use client";
-import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
-import { BookPlus, Loader2, Sparkles, X } from "lucide-react";
-import { createNewSubject } from "../services/roomService";
+import { useState } from "react";
+import Dialog from "@/components/ui/Dialog";
+import Mascot from "@/components/ui/Mascot";
 import { useFeedback } from "@/components/ui/Feedback";
+import { useNav } from "@/hooks/useNav";
+import { createNewSubject } from "../services/roomService";
 
 export default function CreateSubjectDialog({ onClose }: { onClose: () => void }) {
-  const router = useRouter();
+  const { go } = useNav();
   const { toast } = useFeedback();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [onClose]);
-
-  async function handleSubmit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim()) return;
-
-    setSubmitting(true);
+    if (!name.trim() || busy) return;
+    setBusy(true);
     setError(null);
     try {
       const id = await createNewSubject(name.trim(), description.trim() || null);
-      toast({ title: `"${name.trim()}" created!`, body: "Opening your new workspace..." });
+      toast({ title: "Subject created" });
+      go(`/subjects/${id}`, { refresh: true });
       onClose();
-      router.push(`/subjects/${id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't create subject.");
-      setSubmitting(false);
+      setError(err instanceof Error ? err.message : "The subject wasn't created. Try again.");
+      setBusy(false);
     }
   }
 
-  if (typeof document === "undefined") return null;
-
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fade-in absolute inset-0 bg-ink/40 backdrop-blur-xs" onClick={onClose} />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="create-subject-title"
-        className="pop relative w-full max-w-md rounded-xl border border-line bg-paper p-6 modal-box"
-      >
-        <header className="flex items-start justify-between gap-3 border-b border-line pb-4">
-          <div className="flex items-center gap-3">
-            <span className="grid size-10 place-items-center rounded-[10px] bg-grape-tint text-grape">
-              <BookPlus size={20} />
-            </span>
-            <div>
-              <h2 id="create-subject-title" className="font-display text-lg font-bold">
-                Create a Subject
-              </h2>
-              <p className="text-xs text-ink-soft">Start a workspace for a class, module, or exam.</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="grid size-8 place-items-center rounded-full text-ink-soft hover:bg-lilac transition-colors"
-            onClick={onClose}
-            aria-label="Close dialog"
-          >
-            <X size={18} />
+  return (
+    <Dialog title="New subject" description="One place for a class: files, flashcards, quizzes and your group." onClose={onClose} art={<Mascot name="excited" size={46} alt="" />}>
+      <form onSubmit={submit} className="grid gap-4">
+        <div>
+          <label className="label" htmlFor="sub-name">Name</label>
+          <input id="sub-name" data-autofocus className="input" placeholder="Organic Chemistry" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required disabled={busy} />
+        </div>
+        <div>
+          <label className="label" htmlFor="sub-desc">Description <span className="font-normal text-ink-soft">(optional)</span></label>
+          <textarea id="sub-desc" className="input resize-none" rows={2} placeholder="Section, professor, or what the exam covers" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={280} disabled={busy} />
+        </div>
+        {error && <p role="alert" className="notice notice-error">{error}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
+            {busy && <span className="spinner" aria-hidden />} {busy ? "Creating" : "Create subject"}
           </button>
-        </header>
-
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <div>
-            <label className="label mb-1.5 block" htmlFor="sub-name">
-              Subject Name
-            </label>
-            <input
-              id="sub-name"
-              className="input w-full font-semibold"
-              placeholder="e.g. Organic Chemistry II, AP US History"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={60}
-              required
-              autoFocus
-              disabled={submitting}
-            />
-          </div>
-
-          <div>
-            <label className="label mb-1.5 block" htmlFor="sub-desc">
-              Description (Optional)
-            </label>
-            <textarea
-              id="sub-desc"
-              className="input w-full resize-none text-sm"
-              rows={2}
-              placeholder="Professor, term, or topic overview"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              maxLength={280}
-              disabled={submitting}
-            />
-          </div>
-
-          {error && (
-            <p className="rounded-xl border-2 border-coral bg-coral-tint px-3 py-2 text-xs font-semibold text-coral">
-              {error}
-            </p>
-          )}
-
-          <div className="mt-6 flex justify-end gap-2.5">
-            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={submitting}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={submitting || !name.trim()}>
-              {submitting ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-              {submitting ? "Creating…" : "Create Subject"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>,
-    document.body,
+        </div>
+      </form>
+    </Dialog>
   );
 }
-

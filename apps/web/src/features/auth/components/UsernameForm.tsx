@@ -1,10 +1,9 @@
 "use client";
 import { useState } from "react";
-import CorgiLoader from "@/components/mascot/CorgiLoader";
 import { useNav } from "@/hooks/useNav";
 import { saveUsername } from "../services/authClientService";
 
-export default function UsernameForm({ current }: { current: string }) {
+export default function UsernameForm({ current, next = "/home" }: { current: string; next?: string }) {
   const { go, pending } = useNav();
   const [name, setName] = useState(current);
   const [working, setBusy] = useState(false);
@@ -19,7 +18,7 @@ export default function UsernameForm({ current }: { current: string }) {
     setError(null);
     try {
       await saveUsername(name);
-      go("/home", { replace: true, refresh: true });
+      go(next, { replace: true, refresh: true, enterApp: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
@@ -27,36 +26,15 @@ export default function UsernameForm({ current }: { current: string }) {
     }
   }
 
-  if (busy) {
-    return (
-      <div className="fade-in fixed inset-0 z-50 flex min-h-dvh w-full items-center justify-center bg-lilac px-4 py-12">
-        <CorgiLoader variant="default" size={140} />
-      </div>
-    );
-  }
-
   return (
-    <form onSubmit={submit} className="mt-6 grid gap-3">
-      <label className="label" htmlFor="username">
-        Username
-      </label>
-      <input
-        id="username"
-        className="input text-lg font-bold"
-        value={name}
-        onChange={(e) => setName(e.target.value.trim())}
-        placeholder="xorreur"
-        maxLength={20}
-        autoComplete="username"
-        autoFocus
-      />
-      <p className="text-xs text-ink-soft">3–20 letters, numbers or underscores.</p>
-      {error && <p className="rounded-xl border-2 border-coral bg-coral-tint px-3 py-2 text-sm font-semibold">{error}</p>}
-      <button className="btn btn-primary mt-2" disabled={!valid || busy}>
-        {busy && <span className="spinner" aria-hidden />}
-        {busy ? "Saving…" : "Save username"}
-      </button>
+    <form onSubmit={submit} className="auth-fields">
+      <div>
+        <label className="label" htmlFor="username">Username</label>
+        <input id="username" className="input auth-input text-lg font-semibold" value={name} onChange={(e) => setName(e.target.value.trim())} maxLength={20} autoComplete="username" autoCapitalize="none" spellCheck={false} aria-describedby="username-hint" autoFocus />
+        <p id="username-hint" className="hint mt-1.5">3 to 20 letters, numbers or underscores.</p>
+      </div>
+      {error && <p role="alert" className="notice notice-error">{error}</p>}
+      <button className="btn btn-primary btn-lg auth-go" disabled={!valid || busy}>{busy && <span className="spinner" aria-hidden />} {current ? "Save username" : "Start studying"}</button>
     </form>
   );
 }
-

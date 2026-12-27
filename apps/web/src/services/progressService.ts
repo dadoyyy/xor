@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdmin } from "@/lib/supabase/server";
 import { evaluateBadges, type BadgeDefinition } from "@/features/progress/lib/badges";
+import { liveStreak } from "@/services/activityService";
 import { buildHeatmapCells, type HeatmapCell } from "@/features/progress/lib/heatmap";
 
 export { buildHeatmapCells, type HeatmapCell };
@@ -51,12 +52,12 @@ export async function getUserProgressData(userId: string): Promise<ProgressData>
   ]);
 
   const timezone = (profile?.timezone as string) || "UTC";
-  const currentStreak = Number(profile?.current_streak ?? 0);
   const longestStreak = Number(profile?.longest_streak ?? 0);
   const todayStr =
     typeof localDateRes === "string"
       ? localDateRes
       : new Date().toISOString().slice(0, 10);
+  const currentStreak = liveStreak(Number(profile?.current_streak ?? 0), (profile?.last_active_date as string | null) ?? null, todayStr);
 
   // 2. Activity days (all historical rows for user)
   const { data: actRows } = await admin

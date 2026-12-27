@@ -10,3 +10,17 @@ export type RoomSummary = {
   role: string;
   owner_id?: string;
 };
+
+export type LibrarySubjectItem = {
+  id: string;
+  name: string;
+  description: string | null;
+  owner_id: string;
+  role: "owner" | "editor" | "viewer";
+  cover: string | null;
+  pinned: boolean;
+  memberCount: number;
+  memberNames: string[];
+  newCount: number;
+  addedAt: string;
+};

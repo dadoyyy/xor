@@ -8,13 +8,16 @@
   ],
   "scripts": {
     "dev": "npm --workspace @xor/web run dev",
+    "dev:local": "node scripts/local/dev.mjs",
     "build": "npm --workspace @xor/web run build",
     "start": "npm --workspace @xor/web run start",
     "typecheck": "npm --workspace @xor/web run typecheck",
     "typecheck:all": "npm --workspaces --if-present run typecheck",
     "verify:structure": "node scripts/verify-structure.mjs",
     "assets:slice": "python scripts/slice_signup.py",
-    "assets:covers": "node scripts/build-covers.mjs"
+    "assets:covers": "node scripts/build-covers.mjs",
+    "assets:covers:extra": "python scripts/build-covers.py",
+    "test:local": "node scripts/local/test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/fredoka": "^5.3.0",

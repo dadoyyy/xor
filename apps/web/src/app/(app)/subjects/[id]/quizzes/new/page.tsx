@@ -1,12 +1,15 @@
+import { redirect } from "next/navigation";
 import { requireRoom } from "@/services/authService";
 import { NewQuizForm } from "@/features/quizzes";
 import NoMaterials from "@/components/ui/NoMaterials";
+import { MakeFrom, TextImportForm } from "@/features/imports";
 
 export const metadata = { title: "xor" };
 
-export default async function NewQuiz({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const { supabase } = await requireRoom(id);
+export default async function NewQuiz({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ from?: string }> }) {
+  const [{ id }, { from }] = await Promise.all([params, searchParams]);
+  const { supabase, canEdit } = await requireRoom(id);
+  if (!canEdit) redirect(`/subjects/${id}/quizzes`); // view-only: they can study these, not add to them
   const { data } = await supabase
     .from("materials")
     .select("id, title, page_count")
@@ -14,7 +17,14 @@ export default async function NewQuiz({ params }: { params: Promise<{ id: string
     .eq("status", "ready")
     .order("created_at", { ascending: false });
   const materials = (data ?? []).map((m) => ({ id: m.id, title: m.title, pageCount: m.page_count }));
-  if (!materials.length) return <NoMaterials roomId={id} />;
-  return <NewQuizForm roomId={id} materials={materials} />;
+  return (
+    <MakeFrom
+      title="New quiz"
+      back={{ href: `/subjects/${id}/quizzes`, label: "All quizzes" }}
+      start={from === "text" ? "text" : "files"}
+      files={materials.length ? <NewQuizForm roomId={id} materials={materials} /> : <div className="mt-6"><NoMaterials roomId={id} /></div>}
+      text={<TextImportForm kind="quiz" subjectId={id} />}
+    />
+  );
 }
 

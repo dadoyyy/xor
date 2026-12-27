@@ -1,7 +1,8 @@
 "use client";
+import { noteChange } from "@/lib/copyAge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { play } from "@/utils/sound";
-import Mascot from "@/components/ui/Mascot";
+import Image from "next/image";
 import SwipeCard from "./SwipeCard";
 import { useFeedback } from "@/components/ui/Feedback";
 import { logDeckReview } from "../services/flashcardService";
@@ -55,7 +56,8 @@ export default function StudyDeck({ cards: initial, deckId }: { cards: Flashcard
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
+      if ((e.target as HTMLElement | null)?.closest("input, textarea, [role=alertdialog]")) return;
+      if ((e.key === "Enter" || e.key === " ") && (e.target as HTMLElement | null)?.closest("a, button:not(.flip)")) return;
       if (e.key === " " || e.key === "Enter") {
         e.preventDefault();
         play("flip");
@@ -77,6 +79,7 @@ export default function StudyDeck({ cards: initial, deckId }: { cards: Flashcard
     play(isKnown ? "know" : "learning");
     reviewedCardIds.current.add(card.id);
     flushReviewProgress(false);
+    noteChange();
     setKnown((s) => {
       const n = new Set(s);
       if (isKnown) n.add(card.id);
@@ -138,121 +141,77 @@ export default function StudyDeck({ cards: initial, deckId }: { cards: Flashcard
 
   const learningLeft = order.filter((c) => !known.has(c.id)).length;
 
-  const pct = deck.length ? (Math.min(i, deck.length) / deck.length) * 100 : 0;
+  const position = Math.min(i, deck.length);
 
-  const panel = (
-    <div className="rounded-[20px] bg-[#F7F5FF] grid content-start gap-4 p-5 shadow-none select-none">
-      <div>
-        <div className="flex items-center justify-between text-xs font-bold text-ink">
-          <span>
-            Card {done ? deck.length : i + 1} of {deck.length}
-          </span>
-          {onlyLearning && <span className="text-[#5223BD]">Still learning</span>}
+  if (done || !card) {
+    const pct = order.length ? Math.round((known.size / order.length) * 100) : 0;
+    return (
+      <section className="mt-5 flex flex-col items-center rounded-sheet bg-sun-tint px-6 py-10 text-center">
+        <Image src="/mascot/poses/jumping.webp" alt="" width={190} height={224} unoptimized className="pop h-52 w-auto" />
+        <h2 className="mt-5 text-3xl">{learningLeft ? `${pct}% of the deck known` : "You know every card"}</h2>
+        <p className="tnum mt-1.5 text-ink-soft">{known.size} of {order.length} cards marked as known</p>
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          {learningLeft > 0 && <button type="button" className="btn btn-primary" onClick={studyLearning}>Study the other {learningLeft}</button>}
+          <button type="button" className={`btn ${learningLeft ? "btn-secondary" : "btn-primary"}`} onClick={restart}><RotateCcw size={18} /> Start over</button>
         </div>
-        <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white">
-          <div className="h-full rounded-full bg-[#5223BD] transition-all" style={{ width: `${pct}%` }} />
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-[14px] bg-[#FFF1C2] p-3 text-center">
-          <p className="font-display text-2xl font-extrabold text-ink">{known.size}</p>
-          <p className="text-[11px] font-bold text-ink-soft">Know</p>
-        </div>
-        <div className="rounded-[14px] bg-[#EFE9FF] p-3 text-center">
-          <p className="font-display text-2xl font-extrabold text-[#5223BD]">{learningLeft}</p>
-          <p className="text-[11px] font-bold text-ink-soft">Learning</p>
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <button className="btn btn-secondary btn-sm flex-1 shadow-none text-xs" onClick={shuffle}>
-          <Shuffle size={14} /> Shuffle
-        </button>
-        <button className="btn btn-secondary btn-sm flex-1 shadow-none text-xs" onClick={restart}>
-          <RotateCcw size={14} /> Restart
-        </button>
-      </div>
-      <p className="hidden text-[11px] text-ink-soft lg:block">Space flips card. Arrow keys navigate.</p>
-    </div>
-  );
+      </section>
+    );
+  }
 
   return (
-    <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] 2xl:grid-cols-[minmax(0,1fr)_20rem]">
-      <div className="min-w-0">
-        {done || !card ? (
-          <div className="rounded-[20px] bg-[#F7F5FF] flex min-h-80 flex-col items-center justify-center px-6 py-12 text-center shadow-none lg:min-h-[28rem] select-none">
-            <Mascot size={80} mood="party" className="pop" />
-            <p className="mt-4 font-display text-2xl font-extrabold text-ink">Deck finished!</p>
-            <p className="text-sm text-ink-soft">
-              You know {known.size} of {order.length} cards.
-            </p>
-            <div className="mt-5 flex flex-wrap justify-center gap-3">
-              {learningLeft > 0 && (
-                <button className="btn btn-primary btn-sm shadow-none" onClick={studyLearning}>
-                  Study the {learningLeft} I&apos;m learning
-                </button>
-              )}
-              <button className="btn btn-secondary btn-sm shadow-none" onClick={restart}>
-                <RotateCcw size={15} /> Start over
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <SwipeCard resetKey={`${card.id}-${i}-${round}`} onSwipe={(dir) => mark(dir === "right")} leftLabel="Still learning" rightLabel="I know this">
-            <button
-              className="flip block h-80 w-full text-left sm:h-96 lg:h-[28rem]"
-              data-sfx="none"
-              onClick={() => {
-                play("flip");
-                setFlipped((f) => !f);
-              }}
-              aria-label={flipped ? "Show question" : "Show answer"}
-            >
-              <div className={`flip-inner h-full ${flipped ? "flipped" : ""}`}>
-                <div className="flip-face rounded-[20px] bg-[#F7F5FF] flex flex-col p-6 sm:p-8 shadow-none border-none">
-                  <span className="inline-flex items-center rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#5223BD] self-start shadow-none">
-                    Question
-                  </span>
-                  <p className="m-auto max-h-full max-w-3xl overflow-y-auto text-center font-display text-xl sm:text-2xl font-bold leading-snug text-ink">
-                    {card.front}
-                  </p>
-                  <span className="self-center text-xs font-bold text-ink-soft">Tap or Space to flip</span>
-                </div>
-                <div className="flip-face flip-back rounded-[20px] bg-[#FFF1C2] flex flex-col p-6 sm:p-8 shadow-none border-none">
-                  <span className="inline-flex items-center rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-ink self-start shadow-none">
-                    Answer
-                  </span>
-                  <p className="m-auto max-h-full max-w-3xl overflow-y-auto text-center text-base sm:text-lg font-semibold leading-relaxed text-ink">
-                    {card.back}
-                  </p>
-                </div>
-              </div>
-            </button>
-            </SwipeCard>
-            <p className="mt-3 text-center text-xs font-bold text-ink-soft">
-              Swipe left for <span className="text-coral">Still learning</span>, right for <span className="text-mint">I know this</span>
-            </p>
-
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <button className="btn btn-secondary shadow-none text-xs font-bold" data-sfx="none" onClick={() => mark(false)}>
-                <ArrowLeft size={16} /> Still learning
-              </button>
-              <button className="btn btn-accent shadow-none text-xs font-bold" data-sfx="none" onClick={() => mark(true)}>
-                I know this <ArrowRight size={16} />
-              </button>
-            </div>
-            <div className="mt-4 flex items-center justify-between">
-              <button className="btn btn-ghost btn-sm shadow-none" data-sfx="none" onClick={() => { play("next"); go(-1); }} disabled={i === 0} aria-label="Previous card">
-                <ChevronLeft size={18} /> Back
-              </button>
-              <button className="btn btn-ghost btn-sm shadow-none" data-sfx="none" onClick={() => { play("next"); go(1); }} aria-label="Next card">
-                Skip <ChevronRight size={18} />
-              </button>
-            </div>
-          </>
-        )}
+    <div className="mx-auto mt-4 max-w-3xl">
+      <div className="flex items-center gap-4">
+        <p className="tnum shrink-0 font-bold">{position + 1} <span className="font-medium text-ink-soft">of {deck.length}</span></p>
+        <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-primary-tint" role="progressbar" aria-label="Cards seen" aria-valuemin={0} aria-valuemax={deck.length} aria-valuenow={position}>
+          <div className="h-full origin-left rounded-full bg-primary transition-transform duration-300 ease-[var(--ease-out)]" style={{ transform: `scaleX(${position / deck.length})` }} />
+        </div>
+        <div className="-mr-2 flex">
+          <button type="button" className="icon-btn" onClick={shuffle} aria-label="Shuffle the cards" title="Shuffle"><Shuffle size={19} /></button>
+          <button type="button" className="icon-btn" onClick={restart} aria-label="Start over" title="Start over"><RotateCcw size={19} /></button>
+        </div>
       </div>
-      <aside className="order-first lg:order-none lg:sticky lg:top-24 lg:self-start">{panel}</aside>
+
+      <div className="relative mt-4 px-1 pb-4">
+        {/* the rest of the pile */}
+        {position + 2 < deck.length && <span aria-hidden className="absolute inset-x-7 bottom-0 top-10 rounded-sheet bg-canvas-deep" />}
+        {position + 1 < deck.length && <span aria-hidden className="absolute inset-x-4 bottom-2 top-6 rounded-sheet bg-sun" />}
+        <SwipeCard resetKey={`${card.id}-${i}-${round}`} onSwipe={(dir) => mark(dir === "right")} leftLabel="Still learning" rightLabel="I know this">
+          <button
+            type="button"
+            className="flip block h-[22rem] w-full text-left sm:h-[26rem]"
+            data-sfx="none"
+            onClick={() => {
+              play("flip");
+              setFlipped((f) => !f);
+            }}
+            aria-label={flipped ? `Answer: ${card.back}. Show the question` : `Question: ${card.front}. Show the answer`}
+          >
+            <span className={`flip-inner block h-full ${flipped ? "flipped" : ""}`}>
+              <span className="flip-face flex flex-col rounded-sheet border-2 border-line bg-surface p-6 sm:p-9">
+                <span className="font-semibold text-ink-soft">Question</span>
+                <span className="m-auto max-h-full overflow-y-auto text-center text-2xl font-bold leading-snug [overflow-wrap:anywhere] sm:text-[1.75rem]">{card.front}</span>
+                <span className="text-center text-[0.9375rem] text-ink-soft">Tap to flip</span>
+              </span>
+              <span className="flip-face flip-back flex flex-col rounded-sheet bg-primary p-6 text-white sm:p-9">
+                <span className="font-semibold">Answer</span>
+                <span className="m-auto max-h-full overflow-y-auto text-center text-xl font-semibold leading-relaxed [overflow-wrap:anywhere]">{card.back}</span>
+              </span>
+            </span>
+          </button>
+        </SwipeCard>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <button type="button" className="btn btn-secondary btn-lg !px-3 max-sm:text-base" data-sfx="none" onClick={() => mark(false)}><ArrowLeft size={20} /> Still learning</button>
+        <button type="button" className="btn btn-sun btn-lg !px-3 max-sm:text-base" data-sfx="none" onClick={() => mark(true)}>I know this <ArrowRight size={20} /></button>
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <button type="button" className="btn btn-ghost" data-sfx="none" onClick={() => { play("next"); go(-1); }} disabled={i === 0}><ChevronLeft size={18} /> Back</button>
+        <p className="text-center text-[0.9375rem] text-ink-soft">{`${known.size} known, ${learningLeft} to learn`}</p>
+        <button type="button" className="btn btn-ghost" data-sfx="none" onClick={() => { play("next"); go(1); }}>Skip <ChevronRight size={18} /></button>
+      </div>
+      <p className="mt-2 text-center text-sm text-ink-soft [@media(hover:none)]:hidden">Space flips the card. Arrow keys move between cards.</p>
+      <p className="mt-2 text-center text-sm text-ink-soft [@media(hover:hover)]:hidden">Swipe right if you know it, left if you&apos;re still learning.</p>
     </div>
   );
 }

@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Image from "next/image";
-import { Flame } from "lucide-react";
-import { CORGI_ASSETS } from "@/lib/mascot/assets";
+import { FlameIcon } from "@phosphor-icons/react";
+import Mascot from "@/components/ui/Mascot";
 
 export type StreakData = {
   currentStreak: number;
@@ -48,67 +47,37 @@ export default function StreakBadge({ streak: initialStreak }: { streak?: Streak
   }, []);
 
   const count = streak?.currentStreak ?? 0;
-  const isQualified = streak?.todayQualified ?? false;
+  const done = streak?.todayQualified ?? false;
+  const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 
   return (
-    <div className="relative">
+    <div className="relative" onMouseLeave={() => setShowTooltip(false)}>
       <button
         type="button"
-        onClick={() => setShowTooltip(!showTooltip)}
+        onClick={() => setShowTooltip((o) => !o)}
         onMouseEnter={() => setShowTooltip(true)}
-        onMouseLeave={() => setShowTooltip(false)}
-        className={`flex items-center gap-1.5 rounded-full border px-3 py-1 font-display text-xs font-bold transition-all active:scale-95 cursor-pointer shadow-none ${
-          isQualified
-            ? "border-mint/40 bg-white text-[var(--shell-fg)] hover:border-mint"
-            : count > 0
-              ? "border-sun/50 bg-white text-[var(--shell-fg)] hover:border-sun"
-              : "border-[rgba(43,27,90,0.12)] bg-white text-[var(--shell-fg)] hover:border-[var(--shell-accent)]/30 hover:bg-white/95"
-        }`}
-        aria-label={`Study streak: ${count} days`}
+        onBlur={() => setShowTooltip(false)}
+        aria-expanded={showTooltip}
+        aria-label={`Study streak: ${days(count)}. ${done ? "Today is done." : "Not studied yet today."}`}
+        className={`tnum flex h-11 items-center gap-1.5 rounded-full px-3.5 font-bold transition-colors ${done ? "bg-sun" : "bg-surface hover:bg-primary-tint"}`}
       >
-        <Flame size={14} className="text-amber-500 fill-amber-500 shrink-0" />
-        <span>
-          {count} {count === 1 ? "day" : "days"}
-        </span>
-        {isQualified && <span className="size-1.5 rounded-full bg-mint" />}
+        <FlameIcon size={20} weight="fill" className={done ? "" : "text-line-strong"} />
+        {count}
       </button>
-
-      {/* Tooltip / Popover */}
       {showTooltip && (
-        <div
-          role="tooltip"
-          className="pop absolute right-0 top-full z-50 mt-2 w-64 rounded-2xl border-2 border-line bg-paper p-4 shadow-xl"
-        >
-          <div className="flex items-center gap-2.5 border-b-2 border-line/60 pb-3">
-            <Image
-              src={isQualified ? CORGI_ASSETS.proud.src : CORGI_ASSETS.thinking.src}
-              alt="Corgi streak status"
-              width={38}
-              height={38}
-              className="select-none object-contain motion-reduce:animate-none"
-            />
-            <div>
-              <p className="font-display text-sm font-bold leading-tight">
-                {isQualified ? "Streak Active Today!" : count > 0 ? "Keep Your Streak Alive!" : "Start a Study Streak"}
-              </p>
-              <p className="text-xs text-ink-soft">
-                {isQualified ? "You studied today! Great work." : "Review 5 cards or take a quiz to qualify today."}
-              </p>
+        <div role="tooltip" className="absolute right-0 top-full z-50 w-72 pt-2">
+          <div className="floating menu-in p-4" data-surface="white">
+            <div className="flex items-center gap-3">
+              <Mascot name={done ? "proud" : "thinking"} size={42} alt="" />
+              <div>
+                <p className="font-bold leading-snug">{done ? "Today counts" : count > 0 ? "Keep it going today" : "Start a streak"}</p>
+                <p className="text-sm text-ink-soft">{done ? "See you again tomorrow." : "Review 5 cards or finish a quiz."}</p>
+              </div>
             </div>
-          </div>
-          <div className="mt-3 space-y-1.5 text-xs">
-            <div className="flex justify-between font-semibold">
-              <span className="text-ink-soft">Current Streak:</span>
-              <span className="font-bold text-ink">
-                {count} {count === 1 ? "day" : "days"}
-              </span>
-            </div>
-            <div className="flex justify-between font-semibold">
-              <span className="text-ink-soft">Best Streak:</span>
-              <span className="font-bold text-ink">
-                {streak?.longestStreak ?? count} {(streak?.longestStreak ?? count) === 1 ? "day" : "days"}
-              </span>
-            </div>
+            <dl className="tnum mt-4 grid grid-cols-2 gap-2 text-sm">
+              <div className="rounded-xl bg-wash px-3 py-2"><dt className="text-ink-soft">Now</dt><dd className="font-bold">{days(count)}</dd></div>
+              <div className="rounded-xl bg-wash px-3 py-2"><dt className="text-ink-soft">Best</dt><dd className="font-bold">{days(streak?.longestStreak ?? count)}</dd></div>
+            </dl>
           </div>
         </div>
       )}

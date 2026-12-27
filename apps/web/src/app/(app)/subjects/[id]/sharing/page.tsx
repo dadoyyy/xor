@@ -7,7 +7,7 @@ export const metadata = { title: "xor" };
 
 export default async function SharingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { supabase, room, user, isOwner, canEdit, role } = await requireRoom(id);
+  const { supabase, room, user, isOwner, role } = await requireRoom(id);
 
   // Parallelize seenAt, members, and share key queries
   const [seenAt, memRes, shareKeyRes] = await Promise.all([
@@ -49,7 +49,6 @@ export default async function SharingPage({ params }: { params: Promise<{ id: st
         subjectDescription={room.description ?? null}
         meId={user.id}
         isOwner={isOwner}
-        canEdit={canEdit}
         role={role}
         shareKey={secretKey}
         shareEnabled={room.share_enabled ?? true}

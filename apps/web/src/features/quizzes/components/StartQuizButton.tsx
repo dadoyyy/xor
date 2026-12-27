@@ -1,10 +1,10 @@
 "use client";
+import { noteChange } from "@/lib/copyAge";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { startNavProgress } from "@/components/layout/NavProgress";
 import { startQuizAttempt } from "../services/quizService";
 
-export default function StartQuizButton({ quizId, roomId, label }: { quizId: string; roomId: string; label: string }) {
+export default function StartQuizButton({ quizId, roomId, label, className = "btn-lg subject-head-invite mt-6 w-full sm:w-auto" }: { quizId: string; roomId: string; label: string; className?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -14,7 +14,7 @@ export default function StartQuizButton({ quizId, roomId, label }: { quizId: str
     setError(null);
     try {
       const body = await startQuizAttempt(quizId);
-      startNavProgress();
+      noteChange();
       router.push(`/subjects/${roomId}/quizzes/${quizId}/take/${body.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't start the quiz.");
@@ -24,11 +24,11 @@ export default function StartQuizButton({ quizId, roomId, label }: { quizId: str
 
   return (
     <>
-      <button className="btn btn-primary mt-5 w-full text-lg sm:w-auto" onClick={start} disabled={busy}>
+      <button className={`btn ${className}`} onClick={start} disabled={busy}>
         {busy && <span className="spinner" aria-hidden />}
-            {busy ? "Getting ready…" : label}
+        {label}
       </button>
-      {error && <p className="mt-3 rounded-xl border-2 border-coral bg-coral-tint px-3 py-2 text-sm font-semibold">{error}</p>}
+      {error && <p role="alert" className="notice notice-error mt-3">{error}</p>}
     </>
   );
 }

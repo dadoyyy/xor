@@ -1,11 +1,10 @@
-"use client";
+import { ViewTransition } from "react";
 
-import type { ReactNode } from "react";
-
-export default function SubjectWorkspaceTemplate({ children }: { children: ReactNode }) {
+/** Only the content below the subject's tabs changes between tabs. */
+export default function SubjectTemplate({ children }: { children: React.ReactNode }) {
   return (
-    <div className="page-enter flex-1 flex flex-col min-h-0 w-full">
-      {children}
-    </div>
+    <ViewTransition enter="page-swap" exit="page-swap" default="none">
+      <div>{children}</div>
+    </ViewTransition>
   );
 }

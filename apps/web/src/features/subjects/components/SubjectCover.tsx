@@ -55,7 +55,7 @@ export default function SubjectCover({
 
   return (
     <div
-      className={`relative overflow-hidden bg-[#EFE9FF] select-none ${className}`}
+      className={`relative overflow-hidden bg-primary-tint ${className}`}
       aria-hidden="true"
     >
       {assetAvailable ? (
@@ -72,13 +72,13 @@ export default function SubjectCover({
         />
       ) : (
         /* Clean Lilac Placeholder for missing source covers */
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#EFE9FF] p-2 text-center select-none">
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-primary-tint p-2 text-center">
           <div className="flex size-7 items-center justify-center rounded-full bg-white/70 shadow-xs">
-            <span className="font-display text-xs font-bold text-[#6D3BE8]">
+            <span className="text-xs font-bold text-primary">
               {def.label.charAt(0)}
             </span>
           </div>
-          <span className="mt-1 truncate max-w-full px-2 text-[11px] font-bold text-[#5B5480]">
+          <span className="mt-1 truncate max-w-full px-2 text-xs font-bold text-ink-soft">
             {def.label}
           </span>
         </div>

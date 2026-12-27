@@ -124,7 +124,7 @@ export default function CorgiLoader({
       <div
         aria-hidden="true"
         style={{ width: size, height: size }}
-        className="relative shrink-0 select-none"
+        className="relative shrink-0"
       >
         {frames.map((src, idx) => {
           const isCurrent =
@@ -158,7 +158,7 @@ export default function CorgiLoader({
               key={dot}
               style={{ animationDelay: `${dot * 140}ms` }}
               className={`size-2 rounded-full ${
-                dot === 1 ? "bg-sun-deep" : "bg-grape"
+                dot === 1 ? "bg-sun-deep" : "bg-primary"
               } ${reducedMotion ? "" : "corgi-dot-bounce"}`}
             />
           ))}
@@ -172,7 +172,7 @@ export default function CorgiLoader({
         className="mt-3 min-h-[1.75rem] max-w-xs px-2"
       >
         <p
-          className={`font-display text-base font-bold text-ink transition-opacity duration-200 motion-reduce:transition-none sm:text-lg ${
+          className={`text-base font-bold text-ink transition-opacity duration-200 motion-reduce:transition-none sm:text-lg ${
             msgVisible ? "opacity-100" : "opacity-0"
           }`}
         >

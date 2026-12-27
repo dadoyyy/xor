@@ -34,6 +34,13 @@ export const BUILT_COVER_IDS = new Set([
   "corgi-space",
   "corgi-team",
   "corgi-sleepy",
+  "corgi-music",
+  "corgi-history",
+  "corgi-nature",
+  "corgi-night-study",
+  "paw-pattern",
+  "bone-pattern",
+  "corgi-faces",
 ]);
 
 export const COVERS: CoverDefinition[] = [

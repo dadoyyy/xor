@@ -35,7 +35,10 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     const base = { quiz_id: quizId, subject_id: quiz.subject_id, user_id: user.id, epoch: room.leaderboard_epoch };
     let res = await admin.from("attempts").insert({ ...base, counts: !count }).select("id, counts").single();
     if (res.error?.code === "23505") {
-      // lost a race with another tab: this one is practice
+      // Lost a race with another tab: go on with that ranked try. Never open practice beside
+      // it, because practice has all the answers.
+      const { data: first } = await admin.from("attempts").select("id").match({ ...base, counts: true, status: "in_progress" }).maybeSingle();
+      if (first) return Response.json({ id: first.id, resumed: true });
       res = await admin.from("attempts").insert({ ...base, counts: false }).select("id, counts").single();
     }
     if (res.error) throw res.error;

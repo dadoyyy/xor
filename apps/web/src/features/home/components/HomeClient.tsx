@@ -1,483 +1,306 @@
 "use client";
-
-import { useState } from "react";
-import Image from "next/image";
+import { useEffect, useState, ViewTransition } from "react";
 import Link from "next/link";
-import {
-  BookPlus,
-  KeyRound,
-  FileText,
-  Calendar as CalendarIcon,
-  Flame,
-  ArrowRight,
-  Plus,
-  ChevronRight,
-  Trophy,
-  AlertCircle,
-} from "lucide-react";
-import { CORGI_ASSETS } from "@/lib/mascot/assets";
+import { CalendarPlusIcon, CaretRightIcon, CheckIcon, KeyIcon, PlayIcon, PlusIcon, TrophyIcon, CalendarCheckIcon, CardsThreeIcon } from "@phosphor-icons/react";
 import Mascot from "@/components/ui/Mascot";
+import { Avatar, AvatarStack } from "@/components/ui/Avatars";
+import WavingCorgi from "@/components/mascot/WavingCorgi";
 import CreateSubjectDialog from "@/features/rooms/components/CreateSubjectDialog";
 import JoinSubjectDialog from "@/features/rooms/components/JoinSubjectDialog";
-import TextImportDialog from "@/features/materials/components/TextImportDialog";
-import HomeBanner, { type BannerScene } from "./HomeBanner";
-import type { LibrarySubjectItem } from "@/features/rooms/components/LibraryClient";
+import RoomCover from "@/features/rooms/components/RoomCover";
+import type { LibrarySubjectItem } from "@/features/rooms/types";
 import type { CalendarEvent, StreakSummary } from "@/types/subject";
+import { addDays, formatDay, formatTime, relativeDay, weekStart } from "@/utils/dates";
+import type { BoardRow, HeatmapItem, HomeScene, LastStudiedItem } from "../types";
 
-export type WeekDayActivity = {
-  dayName: string; // "Mon", "Tue", etc.
-  dayNum: number;
-  dateStr: string; // "YYYY-MM-DD"
-  isToday: boolean;
-  isFuture: boolean;
-  qualified: boolean;
+/** The banner is one flat colour with one flat circle. Only the colours change with the time of day. */
+const BANNER: Record<HomeScene, { ground: string; circle: string; tile: string; tab: string }> = {
+  morning: { ground: "bg-sun text-ink", circle: "bg-[#ffdd78]", tile: "bg-white/55", tab: "bg-primary text-white hover:bg-primary-deep" },
+  afternoon: { ground: "bg-canvas-deep text-ink", circle: "bg-[#ece4ff]", tile: "bg-white/70", tab: "bg-sun text-ink hover:bg-[#ffd75c]" },
+  night: { ground: "bg-primary text-white", circle: "bg-[#8155ef]", tile: "bg-white/20", tab: "bg-sun text-ink hover:bg-[#ffd75c]" },
 };
 
-export type LastStudiedItem = {
-  kind: "quiz" | "deck";
-  id: string;
-  title: string;
-  subjectId: string;
-  subjectName: string;
-};
-
-export type HeatmapItem = {
-  date: string;
-  count: number;
-  level: 0 | 1 | 2 | 3;
-};
-
-function formatRelativeDue(dateStr: string): string {
-  const today = new Date().toISOString().slice(0, 10);
-  if (dateStr === today) return "Today";
-  const d = new Date(dateStr + "T00:00:00Z");
-  const now = new Date(today + "T00:00:00Z");
-  const diffDays = Math.round((d.getTime() - now.getTime()) / (86400 * 1000));
-  if (diffDays === 1) return "Tomorrow";
-  if (diffDays > 1 && diffDays <= 7) return `In ${diffDays} days`;
-  if (diffDays < 0) return "Overdue";
-  return dateStr.slice(5); // "MM-DD"
-}
-
-function getTimeOfDayGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 18) return "Good afternoon";
-  return "Good evening";
-}
+let introPlayed = false;
 
 export default function HomeClient({
-  username,
-  streak,
-  subjects,
-  lastStudied,
-  thisWeek,
-  upcomingEvents,
-  heatmap,
-  initialScene = "morning",
-  initialGreeting = "Good morning",
-  sceneOverride,
+  meId, username, today, scene, greeting, streak, subjects, last, events, heatmap, board,
 }: {
+  meId: string;
   username: string;
+  today: string;
+  scene: HomeScene;
+  greeting: string;
   streak: StreakSummary | null;
   subjects: LibrarySubjectItem[];
-  lastStudied?: LastStudiedItem | null;
-  thisWeek?: WeekDayActivity[] | null;
-  upcomingEvents?: CalendarEvent[] | null;
-  heatmap?: HeatmapItem[] | null;
-  initialScene?: BannerScene;
-  initialGreeting?: string;
-  sceneOverride?: BannerScene | null;
+  last: LastStudiedItem | null;
+  events: CalendarEvent[];
+  heatmap: HeatmapItem[];
+  board: { id: string; name: string; rows: BoardRow[] } | null;
 }) {
-  const [showCreate, setShowCreate] = useState(false);
-  const [showJoin, setShowJoin] = useState(false);
-  const [showImportSelector, setShowImportSelector] = useState(false);
-  const [selectedSubjectForImport, setSelectedSubjectForImport] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<"create" | "join" | null>(null);
+  const [intro] = useState(!introPlayed);
+  useEffect(() => {
+    introPlayed = true;
+  }, []);
 
-  const currentStreak = streak?.currentStreak ?? 0;
-  const longestStreak = streak?.longestStreak ?? 0;
-  const todayQualified = streak?.todayQualified ?? false;
-
-  const greeting = `${getTimeOfDayGreeting()}, ${username}!`;
-
-  const nextEvent = upcomingEvents && upcomingEvents.length > 0 ? upcomingEvents[0] : null;
-  const headerSubtitle = nextEvent
-    ? `Next deadline: ${nextEvent.title} (${nextEvent.due_date ? formatRelativeDue(nextEvent.due_date) : "soon"})`
-    : currentStreak > 0
-      ? `Keep your ${currentStreak}-day study streak going with a quick review today.`
-      : "Ready for today's study session? Practice flashcards or take a quiz to begin.";
-
-  const mobileSubtitle = nextEvent
-    ? `Deadline: ${nextEvent.title} (${nextEvent.due_date ? formatRelativeDue(nextEvent.due_date) : "soon"})`
-    : currentStreak > 0
-      ? `Keep your ${currentStreak}-day streak going today.`
-      : "Ready to study? Pick up where you left off.";
-
-  function handleImportClick() {
-    if (subjects.length === 0) {
-      setShowCreate(true);
-    } else if (subjects.length === 1) {
-      setSelectedSubjectForImport(subjects[0].id);
-    } else {
-      setShowImportSelector(true);
-    }
-  }
-
-  // Count active days this week
-  const activeDaysThisWeek = (thisWeek ?? []).filter((d) => d.qualified).length;
-
-  // Slice heatmap to last 12 weeks (84 days)
-  const twelveWeekHeatmap = heatmap && heatmap.length > 84 ? heatmap.slice(-84) : heatmap ?? [];
+  const week = Array.from({ length: 7 }, (_, i) => addDays(weekStart(today), i));
+  const counts = week.map((d) => heatmap.find((h) => h.date === d)?.count ?? 0);
+  const lastHref = last ? `/subjects/${last.subjectId}/${last.kind === "quiz" ? "quizzes" : "flashcards"}/${last.id}` : "/subjects";
+  const dueSoon = events.filter((e) => e.due_date! >= today && e.due_date! <= addDays(today, 7)).length;
 
   return (
-    <div className="flex flex-col h-full max-md:h-auto gap-3 sm:gap-4 p-3 sm:p-5 lg:p-6 max-md:px-4 max-md:py-3 overflow-y-auto max-md:overflow-visible lg:overflow-hidden min-h-0">
-      {/* 1. TOP ROW: Hero Card (col-span-8) + Upcoming Deadlines Pastel Accent Card (col-span-4) */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 shrink-0 md:h-[280px] lg:h-[280px]">
-        {/* Left Hero Card: HomeBanner with scenic illustration & mascot */}
-        <div className="lg:col-span-8 h-full">
-          <HomeBanner
-            username={username}
-            initialScene={initialScene}
-            initialGreeting={initialGreeting}
-            subtitle={headerSubtitle}
-            mobileSubtitle={mobileSubtitle}
-            streak={streak}
-            lastStudied={lastStudied}
-            onCreateSubject={() => setShowCreate(true)}
-            onJoinSubject={() => setShowJoin(true)}
-            onImportText={handleImportClick}
-            sceneOverride={sceneOverride}
-          />
+    <div className="page" data-intro={intro ? "on" : "off"}>
+      <div className="grid grid-cols-1 gap-7 lg:grid-cols-[minmax(0,1.9fr)_minmax(18rem,1fr)]">
+        <Hero {...{ username, scene, greeting, streak, last, lastHref, dueSoon, intro }} hasSubjects={subjects.length > 0} onCreate={() => setDialog("create")} onJoin={() => setDialog("join")} />
+        <Goal studied={counts.filter(Boolean).length} done={!!streak?.todayQualified} href={lastHref} hasSubjects={subjects.length > 0} />
+      </div>
 
-          {/* Mobile Quick Action Tiles (Phone only: md:hidden) */}
-          <div className="grid grid-cols-2 gap-2 md:hidden mt-3">
-            <button
-              type="button"
-              onClick={() => setShowCreate(true)}
-              aria-label="Create a Subject"
-              className="flex flex-col items-center justify-center gap-1.5 p-2 rounded-[16px] min-h-[72px] min-w-[44px] bg-[#F7F5FF] border border-[var(--card-border)] text-ink transition active:scale-[0.97] hover:bg-[#EFE9FF] shadow-none"
-            >
-              <BookPlus size={22} className="text-[#6D3BE8] shrink-0" />
-              <span className="text-[11px] min-[360px]:text-xs font-semibold leading-tight text-center">
-                New subject
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowJoin(true)}
-              aria-label="Join with a Key"
-              className="flex flex-col items-center justify-center gap-1.5 p-2 rounded-[16px] min-h-[72px] min-w-[44px] bg-[#F7F5FF] border border-[var(--card-border)] text-ink transition active:scale-[0.97] hover:bg-[#EFE9FF] shadow-none"
-            >
-              <KeyRound size={22} className="text-[#6D3BE8] shrink-0" />
-              <span className="text-[11px] min-[360px]:text-xs font-semibold leading-tight text-center">
-                Join key
-              </span>
-            </button>
-          </div>
-        </div>
+      <div className="mt-9 grid grid-cols-1 gap-x-7 gap-y-9 md:grid-cols-2 lg:grid-cols-3">
+        <Activity week={week} counts={counts} today={today} />
+        <Board board={board} meId={meId} />
+        <ComingUp events={events} subjects={subjects} today={today} />
+      </div>
 
-        {/* Right Accent Card: Upcoming Deadlines (Cream-Gold variant: #FFFBF0 surface, 1px #F2D675 border, radius 20px) */}
-        <div
-          data-surface="cream"
-          className="card-cream-gold p-5 sm:p-6 lg:col-span-4 flex flex-col justify-between shadow-none select-none"
-        >
-          <div className="flex items-center justify-between border-b border-[var(--card-cream-divider)] pb-2.5 shrink-0">
-            <div className="flex items-center gap-2.5">
-              <div className="size-8 rounded-[8px] bg-[var(--card-cream-accent-soft)] flex items-center justify-center shrink-0 text-[#2B1B5A]">
-                <CalendarIcon size={16} />
-              </div>
-              <h2 className="font-display text-sm sm:text-base font-semibold text-[#2B1B5A]">
-                Upcoming Deadlines
-              </h2>
-            </div>
-            <Link
-              href="/calendar"
-              className="text-xs font-bold text-[var(--link-on-cream)] hover:underline flex items-center gap-0.5"
-            >
-              <span>View Calendar</span>
-              <ArrowRight size={12} />
-            </Link>
-          </div>
+      <Subjects subjects={subjects} onCreate={() => setDialog("create")} onJoin={() => setDialog("join")} />
 
-          {!upcomingEvents || upcomingEvents.length === 0 ? (
-            /* Empty state: Corgi inside a soft halo with yellow action button */
-            <div className="py-3 flex flex-col items-center justify-center text-center my-auto">
-              <div className="mb-2 shrink-0">
-                <Mascot name="thinking" size="sm" alt="Academic calendar mascot" />
-              </div>
-              <p className="text-xs text-[var(--card-cream-text-muted)] mb-2.5">
-                No upcoming deadlines on your academic calendar.
-              </p>
-              <Link
-                href="/calendar"
-                className="btn btn-sm inline-flex items-center justify-center gap-1.5 bg-[var(--card-cream-accent)] hover:bg-[var(--card-cream-accent-hover)] px-4 font-display text-xs font-bold text-[#2B1B5A] shadow-none transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--link-on-cream)]"
-              >
-                <Plus size={14} />
-                <span>Add deadline</span>
-              </Link>
-            </div>
-          ) : (
-            /* List of up to 3 upcoming events with colored dots by type */
-            <div className="space-y-2 py-2 overflow-y-auto min-h-0 my-auto">
-              {upcomingEvents.slice(0, 3).map((ev) => {
-                const type = (ev.event_type || "").toLowerCase();
-                const dotColor =
-                  type === "project"
-                    ? "bg-[#e5484d]" // project coral
-                    : type === "exam"
-                      ? "bg-[#7c3aed]" // exam purple
-                      : type === "backlog"
-                        ? "bg-[#9ca3af]" // backlog gray
-                        : "bg-[#F6C531]"; // assignment yellow
+      {dialog === "create" && <CreateSubjectDialog onClose={() => setDialog(null)} />}
+      {dialog === "join" && <JoinSubjectDialog onClose={() => setDialog(null)} />}
+    </div>
+  );
+}
 
-                const isOverdue = ev.due_date
-                  ? new Date(ev.due_date + "T00:00:00Z") <
-                    new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z")
-                  : false;
-
-                return (
-                  <Link
-                    key={ev.id}
-                    href="/calendar"
-                    className="p-2.5 rounded-[12px] bg-white/80 hover:bg-white border border-[var(--card-cream-divider)]/60 transition flex items-center justify-between gap-2.5 text-left shadow-none"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className={`size-2.5 rounded-full shrink-0 ${dotColor}`} />
-                      <div className="min-w-0">
-                        <p className="font-display text-xs font-bold text-[#2B1B5A] truncate">
-                          {ev.title}
-                        </p>
-                        <p className="text-[10px] text-[var(--card-cream-text-muted)] capitalize truncate">
-                          {ev.event_type} {ev.due_time ? `• ${ev.due_time.slice(0, 5)}` : ""}
-                        </p>
-                      </div>
-                    </div>
-                    {isOverdue ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-red-700 bg-red-100/90 px-2 py-0.5 rounded-full shrink-0">
-                        <AlertCircle size={10} />
-                        <span>Overdue</span>
-                      </span>
-                    ) : (
-                      <span className="text-[10px] font-bold text-[var(--card-cream-text-muted)] bg-black/5 px-2 py-0.5 rounded-full shrink-0">
-                        {ev.due_date ? formatRelativeDue(ev.due_date) : "Soon"}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
-            </div>
-          )}
-
-          <div className="text-[11px] text-[var(--card-cream-text-muted)] border-t border-[var(--card-cream-divider)] pt-2 flex items-center justify-between shrink-0">
-            <span>Keep your assignments on track</span>
-          </div>
-        </div>
-      </section>
-
-      {/* 2. BOTTOM ROW (3 equal columns): Study Streak, This Week's Activity, Study Activity Heatmap */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 shrink-0 lg:h-[240px]">
-        {/* Column 1: Standalone Study Streak Card (Lilac tint #EFE9FF, subtle border, radius 20px) */}
-        <div
-          data-surface="lilac"
-          className="card-outlined-tint bg-[#EFE9FF] p-4 sm:p-5 flex flex-col justify-between shadow-none select-none"
-        >
-          <div className="flex items-center justify-between border-b border-black/5 pb-2 shrink-0">
-            <div className="flex items-center gap-2">
-              <Flame size={18} className={currentStreak > 0 ? "text-coral" : "text-ink-soft"} />
-              <h2 className="font-display text-sm font-bold text-ink">Study Streak</h2>
-            </div>
-            <span className="text-xs font-semibold text-ink-soft">
-              Best: {longestStreak} {longestStreak === 1 ? "day" : "days"}
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between my-auto py-2">
-            <div>
-              <span className="font-display text-4xl sm:text-5xl font-extrabold text-ink leading-none">
-                {currentStreak}
-              </span>
-              <p className="text-xs font-bold text-ink-soft mt-1">
-                {currentStreak === 1 ? "Current day" : "Current days"}
-              </p>
-              <p className="text-[11px] text-ink-soft mt-0.5">
-                {todayQualified ? "Activity counted today" : "Complete a quiz to qualify"}
-              </p>
-            </div>
-            <div className="shrink-0">
-              <Mascot name="sleepy" size="sm" alt="Study streak mascot" />
-            </div>
-          </div>
-
-          <div className="text-[11px] text-ink-soft border-t border-black/5 pt-2 flex items-center justify-between shrink-0">
-            <span>Streak updates automatically</span>
-            <Link href="/progress" className="font-bold text-[#6D3BE8] hover:underline">
-              Progress →
-            </Link>
-          </div>
-        </div>
-
-        {/* Column 2: This Week's Activity (Outlined-tint card variant: 1px --card-border, Neutral #F7F5FF fill, radius 20px) */}
-        <div
-          data-surface="neutral"
-          className="card-outlined-tint bg-[#F7F5FF] p-4 sm:p-5 flex flex-col justify-between select-none"
-        >
-          <div className="flex items-center justify-between border-b border-black/5 pb-2 shrink-0">
-            <h2 className="font-display text-sm font-bold text-ink">
-              This Week&apos;s Activity
-            </h2>
-            <span className="text-xs font-semibold text-ink-soft">
-              {activeDaysThisWeek} of 7 days active
-            </span>
-          </div>
-
-          {/* 7-Day Mon-Sun Activity Strip (day tiles stay white with no extra border) */}
-          <div className="grid grid-cols-7 gap-1.5 my-auto py-2">
-            {(thisWeek ?? []).map((day) => (
-              <div
-                key={day.dateStr}
-                title={`${day.dateStr}: ${day.qualified ? "Studied" : "No study"}`}
-                className={`flex flex-col items-center justify-center py-2 px-1 rounded-[10px] text-center transition ${
-                  day.isToday
-                    ? "bg-[#6D3BE8] text-white font-bold ring-2 ring-[#6D3BE8]/30"
-                    : day.qualified
-                      ? "bg-[#EFE9FF] text-[#2B1B5A] font-bold"
-                      : "bg-white text-ink-soft"
-                }`}
-              >
-                <span className="text-[10px] font-bold uppercase leading-none">
-                  {day.dayName.slice(0, 1)}
-                </span>
-                <span className="text-xs font-bold mt-1 leading-none">
-                  {day.dayNum}
-                </span>
-                <span className="text-[10px] mt-1 leading-none flex items-center justify-center">
-                  {day.qualified ? (
-                    <Flame size={11} className="text-amber-500 fill-amber-500 inline" />
-                  ) : (
-                    "·"
-                  )}
-                </span>
+function Hero({ username, scene, greeting, streak, last, lastHref, dueSoon, intro, hasSubjects, onCreate, onJoin }: {
+  username: string; scene: HomeScene; greeting: string; streak: StreakSummary | null; last: LastStudiedItem | null; lastHref: string; dueSoon: number; intro: boolean; hasSubjects: boolean; onCreate: () => void; onJoin: () => void;
+}) {
+  const look = BANNER[scene];
+  const days = streak?.currentStreak ?? 0;
+  const small = [
+    { icon: TrophyIcon, label: "Best run", value: `${Math.max(streak?.longestStreak ?? 0, days)} days` },
+    { icon: CalendarCheckIcon, label: "Due in 7 days", value: dueSoon ? `${dueSoon} ${dueSoon === 1 ? "deadline" : "deadlines"}` : "Nothing" },
+  ];
+  return (
+    <section className="relative">
+      <div className={`home-banner relative flex h-full min-h-[23rem] flex-col overflow-hidden rounded-sheet p-6 sm:min-h-[21.5rem] sm:p-9 ${look.ground}`}>
+        <span aria-hidden className={`absolute -right-16 top-10 size-72 rounded-full sm:-right-6 sm:top-6 sm:size-[21rem] xl:right-14 ${look.circle}`} />
+        <h1 className="relative text-xl font-semibold">{greeting},<span className="block truncate sm:max-w-[45%]">{username}</span></h1>
+        <p className="relative mt-3 flex items-end gap-3 font-display">
+          <span className="sr-only">{days}</span>
+          <span aria-hidden className="count text-8xl font-semibold leading-[0.78] sm:text-[7rem]" style={{ "--to": days } as React.CSSProperties} />
+          <span className="text-lg font-semibold leading-[1.1]">{days === 1 ? "day" : "days"}<br />in a row</span>
+        </p>
+        {hasSubjects ? (
+          <dl className="relative mt-auto grid gap-3 pt-7 max-sm:pb-16">
+            {small.map(({ icon: Icon, label, value }) => (
+              <div key={label} className="flex items-center gap-3">
+                <span aria-hidden className={`grid size-10 place-items-center rounded-xl ${look.tile}`}><Icon size={20} weight="fill" /></span>
+                <div className="leading-tight"><dt className="text-sm">{label}</dt><dd className="font-display text-lg font-semibold">{value}</dd></div>
               </div>
             ))}
+          </dl>
+        ) : (
+          <div className="relative mt-auto flex flex-wrap gap-2 pt-6">
+            <button type="button" className="btn btn-ink btn-lg" onClick={onCreate}><PlusIcon size={20} weight="bold" /> New subject</button>
+            <button type="button" className="btn btn-secondary btn-lg !text-ink" onClick={onJoin}><KeyIcon size={20} weight="fill" /> Join with a key</button>
           </div>
-
-          <div className="text-[11px] text-ink-soft border-t border-black/5 pt-2 flex items-center justify-between shrink-0">
-            <span>Mon–Sun study streak days</span>
-            <span className="text-[10px] font-semibold text-ink-soft">UTC timezone</span>
-          </div>
-        </div>
-
-        {/* Column 3: Study Activity Heatmap (Outlined-tint card variant: 1px --card-border, Neutral #F7F5FF fill, radius 20px) */}
-        <div
-          data-surface="neutral"
-          className="card-outlined-tint bg-[#F7F5FF] p-4 sm:p-5 flex flex-col justify-between select-none"
+        )}
+      </div>
+      {hasSubjects && (
+        <Link
+          href={lastHref}
+          className={`home-start group absolute -bottom-3 right-0 flex min-h-[4.5rem] max-w-[calc(100%-1rem)] items-center gap-5 rounded-br-sheet rounded-tl-sheet py-3 pl-7 pr-6 outline-8 outline-surface transition-colors sm:-right-3 sm:max-w-sm ${look.tab}`}
         >
-          <div className="flex items-center justify-between border-b border-black/5 pb-2 shrink-0">
-            <div className="flex items-center gap-1.5">
-              <Flame size={16} className="text-coral" />
-              <h2 className="font-display text-sm font-bold text-ink">
-                Heatmap (12 weeks)
-              </h2>
-            </div>
-            {/* Legend */}
-            <div className="flex items-center gap-1 text-[10px] font-semibold text-ink-soft">
-              <span>Less</span>
-              <span className="size-2 rounded-[2px] bg-[#EFE9FF]" title="Empty / No study" />
-              <span className="size-2 rounded-[2px] bg-[#BAA1FC]" title="1-2 activities" />
-              <span className="size-2 rounded-[2px] bg-[#6D3BE8]/70" title="3-4 activities" />
-              <span className="size-2 rounded-[2px] bg-[#6D3BE8]" title="5+ activities" />
-              <span>More</span>
-            </div>
-          </div>
-
-          {/* 12-week grid + mascot expression */}
-          <div className="flex items-center justify-between gap-2 my-auto py-1">
-            <div className="overflow-x-auto min-w-0">
-              {twelveWeekHeatmap.length > 0 ? (
-                <div className="inline-grid grid-flow-col grid-rows-7 gap-1 min-w-max p-0.5">
-                  {twelveWeekHeatmap.map((d) => {
-                    const bgClass =
-                      d.level === 3
-                        ? "bg-[#6D3BE8]"
-                        : d.level === 2
-                          ? "bg-[#6D3BE8]/70"
-                          : d.level === 1
-                            ? "bg-[#BAA1FC]"
-                            : "bg-[#EFE9FF]";
-                    return (
-                      <div
-                        key={d.date}
-                        title={`${d.date}: ${d.count} study action${d.count === 1 ? "" : "s"}`}
-                        className={`size-2.5 sm:size-3 rounded-[2px] transition-transform hover:scale-125 cursor-pointer ${bgClass}`}
-                      />
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="h-28 flex items-center justify-center text-xs text-ink-soft">
-                  Start studying to light up your 12-week activity heatmap!
-                </div>
-              )}
-            </div>
-            <div className="shrink-0 pr-1">
-              <Mascot name="proud" size="sm" alt="Study activity heatmap mascot" />
-            </div>
-          </div>
-
-          <div className="text-[11px] text-ink-soft border-t border-black/5 pt-2 flex items-center justify-between shrink-0">
-            <span>Quizzes & flashcards</span>
-            <Link href="/progress" className="font-bold text-[#6D3BE8] hover:underline">
-              Detailed Progress →
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* Dialogs: Subject creation, joining, and import flows */}
-      {showCreate && <CreateSubjectDialog onClose={() => setShowCreate(false)} />}
-      {showJoin && <JoinSubjectDialog onClose={() => setShowJoin(false)} />}
-
-      {showImportSelector && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/40 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-[20px] bg-white p-5 shadow-2xl">
-            <h3 className="font-display text-base font-bold text-ink mb-1.5">
-              Choose a Subject
-            </h3>
-            <p className="text-xs text-ink-soft mb-3">
-              Select which subject to import your study text into:
-            </p>
-            <div className="space-y-1.5 max-h-56 overflow-y-auto mb-4">
-              {subjects.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedSubjectForImport(s.id);
-                    setShowImportSelector(false);
-                  }}
-                  className="w-full p-2.5 rounded-[10px] text-left hover:bg-[#F7F5FF] text-xs font-bold text-ink transition"
-                >
-                  {s.name}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowImportSelector(false)}
-              className="btn btn-secondary btn-sm w-full"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
+          <span className="min-w-0 leading-tight">
+            <span className="block truncate font-display text-lg font-bold">{last ? "Keep studying" : "Pick a subject"}</span>
+            {last && <span className="block truncate text-[0.9375rem]">{last.title}</span>}
+          </span>
+          <CaretRightIcon size={20} weight="bold" className="shrink-0 transition-transform group-hover:translate-x-1" />
+        </Link>
       )}
+      <WavingCorgi hello={intro} className={hasSubjects ? "home-corgi bottom-[3.35rem] right-3 h-[13.5rem] sm:right-10 sm:h-[17.5rem] xl:right-[7.5rem]" : "home-corgi bottom-0 right-6 h-64 max-sm:hidden"} />
+    </section>
+  );
+}
 
-      {selectedSubjectForImport && (
-        <TextImportDialog
-          subjectId={selectedSubjectForImport}
-          onClose={() => setSelectedSubjectForImport(null)}
-        />
-      )}
+function Goal({ studied, done, href, hasSubjects }: { studied: number; done: boolean; href: string; hasSubjects: boolean }) {
+  const pct = (studied / 7) * 100;
+  return (
+    <section className="home-goal flex flex-col rounded-sheet bg-sun-tint p-3 pt-6 sm:pt-7" aria-labelledby="home-goal">
+      <div className="px-3 sm:px-4">
+        <h2 id="home-goal" className="text-xl font-semibold">This week</h2>
+        <div className="mt-3 flex items-end justify-between gap-4">
+          <p className="font-display leading-none">
+            <span className="sr-only">{studied} of 7 days</span>
+            <span aria-hidden className="count block text-7xl font-semibold leading-[0.8]" style={{ "--to": studied } as React.CSSProperties} />
+            <span aria-hidden className="mt-3 block whitespace-nowrap text-lg font-semibold">of 7 days</span>
+          </p>
+          <svg viewBox="0 0 200 116" className="w-full max-w-[9.5rem]" aria-hidden>
+            <path d="M16 100a84 84 0 0 1 168 0" pathLength={100} fill="none" stroke="#fff" strokeWidth={16} strokeLinecap="round" />
+            {studied > 0 && <path className="gauge-fill" d="M16 100a84 84 0 0 1 168 0" pathLength={100} fill="none" stroke="var(--primary)" strokeWidth={16} strokeLinecap="round" strokeDasharray="100 200" strokeDashoffset={100 - pct} />}
+            <g className="gauge-needle" style={{ transform: `rotate(${-90 + pct * 1.8}deg)` }}><path d="M95 100 100 46l5 54Z" fill="var(--ink)" /></g>
+            <circle cx={100} cy={100} r={11} fill="var(--ink)" /><circle cx={100} cy={100} r={4} fill="var(--sun-tint)" />
+          </svg>
+        </div>
+        <p className="mt-5">{studied === 7 ? "Every day this week. Well done." : done ? `Today counts. ${7 - studied} more for a full week.` : studied ? `Study today to make it ${studied + 1}.` : "Study today to start your week."}</p>
+      </div>
+      <div className="mt-auto pt-5">
+        {done || !hasSubjects ? (
+          <p className="flex min-h-[4.25rem] items-center gap-3.5 rounded-card bg-surface px-4 py-3 font-medium leading-snug">
+            <span aria-hidden className={`grid size-10 shrink-0 place-items-center rounded-full ${done ? "bg-primary text-white" : "bg-primary-tint text-primary"}`}>{done ? <CheckIcon size={20} weight="bold" /> : <CardsThreeIcon size={20} weight="fill" />}</span>
+            {done ? "Done for today. See you tomorrow." : "Add a subject to start your week."}
+          </p>
+        ) : (
+          <Link href={href} className="group flex min-h-[4.25rem] items-center justify-between gap-3.5 rounded-card bg-surface px-4 py-3 font-medium leading-snug">
+            <span>Finish a quiz or review 5&nbsp;cards today</span>
+            <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-white transition-transform group-hover:scale-110"><PlayIcon size={16} weight="fill" /></span>
+          </Link>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Head({ id, title, href, link }: { id: string; title: string; href?: string; link?: string }) {
+  return (
+    <div className="mb-3.5 flex items-baseline justify-between gap-3">
+      <h2 id={id} className="text-xl font-semibold">{title}</h2>
+      {href && <Link href={href} className="link text-[0.9375rem]">{link}</Link>}
     </div>
+  );
+}
+
+function Activity({ week, counts, today }: { week: string[]; counts: number[]; today: string }) {
+  const total = counts.reduce((a, b) => a + b, 0);
+  const max = Math.max(...counts, 1);
+  return (
+    <section aria-labelledby="home-activity" className="flex flex-col">
+      <Head id="home-activity" title="What you studied" href="/progress" link="Progress" />
+      <div className="flex flex-1 flex-col rounded-sheet bg-wash p-5">
+        <div className="flex items-center gap-3.5">
+          <span aria-hidden className="grid size-11 place-items-center rounded-xl bg-primary text-white"><CardsThreeIcon size={20} weight="fill" /></span>
+          <p className="leading-tight"><span className="block font-display text-2xl font-semibold leading-none">{total}</span><span className="text-sm text-ink-soft">cards, quizzes and files</span></p>
+        </div>
+        <ol className="mt-5 grid flex-1 grid-cols-7">
+          {week.map((d, i) => (
+            <li key={d} className="flex flex-col items-center gap-2" aria-label={`${formatDay(d, { weekday: "long" })}: ${counts[i]}`}>
+              <span aria-hidden className="flex min-h-28 w-2 flex-1 items-end overflow-hidden rounded-full bg-canvas">
+                <span className={`grow-y w-full rounded-full ${d === today ? "bg-sun" : "bg-primary"}`} style={{ height: `${counts[i] ? Math.max(12, (counts[i] / max) * 100) : 0}%`, animationDelay: `${i * 50}ms` }} />
+              </span>
+              <span aria-hidden className={`text-[0.8125rem] ${d === today ? "font-bold" : "text-ink-soft"}`}>{formatDay(d, { weekday: "short" })}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+function Board({ board, meId }: { board: { id: string; name: string; rows: BoardRow[] } | null; meId: string }) {
+  if (!board?.rows.length)
+    return (
+      <section aria-labelledby="home-board" className="home-board flex flex-col">
+        <Head id="home-board" title="Top scores" />
+        <p className="flex flex-1 items-center rounded-sheet bg-wash p-6 text-ink-soft">{board ? `No scores in ${board.name} yet. Take the first quiz.` : "Share a subject key with classmates to rank against each other."}</p>
+      </section>
+    );
+  const me = board.rows.find((r) => r.userId === meId);
+  const top = board.rows.slice(0, 3);
+  const rows = me && !top.includes(me) ? [...top.slice(0, 2), me] : top;
+  return (
+    <section aria-labelledby="home-board" className="home-board">
+      <Head id="home-board" title="Top scores" href={`/subjects/${board.id}/leaderboard`} link="Ranking" />
+      <p className="truncate text-sm text-ink-soft">{board.name}</p>
+      <ol className="divide-y divide-line">
+        {rows.map((r) => (
+          <li key={r.userId} className="flex items-center gap-3.5 py-3.5">
+            <Avatar name={r.username} size={46} />
+            <span className="min-w-0 flex-1 leading-tight">
+              <span className="block truncate font-semibold">{r.userId === meId ? "You" : r.username}</span>
+              <span className="text-sm text-ink-soft">{["First", "Second", "Third"][r.rank - 1] ?? `${r.rank}th`} place</span>
+            </span>
+            <span className={`grid h-11 min-w-12 place-items-center rounded-xl px-2 font-display text-lg font-semibold ${r.rank === 1 ? "bg-sun" : r.userId === meId ? "bg-sun-tint" : "bg-primary-tint text-primary-deep"}`} aria-label={`${Math.round(r.points)} points`}>{Math.round(r.points)}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function ComingUp({ events, subjects, today }: { events: CalendarEvent[]; subjects: LibrarySubjectItem[]; today: string }) {
+  const next = events.slice(0, 3);
+  return (
+    <section aria-labelledby="home-due" className="flex flex-col md:max-lg:col-span-2">
+      <Head id="home-due" title="Coming up" href="/calendar" link={events.length > next.length ? `${events.length - next.length} more` : "Calendar"} />
+      {next.length ? (
+        <ul className="flex flex-1 flex-col justify-around divide-y divide-line rounded-sheet bg-wash px-5 py-1.5">
+          {next.map((e) => {
+            const late = e.due_date! < today;
+            const subject = subjects.find((s) => s.id === e.subject_id)?.name;
+            return (
+              <li key={e.id}>
+                <Link href={`/calendar?date=${e.due_date}`} className="group flex items-center gap-3.5 py-3">
+                  <time dateTime={e.due_date!} className={`w-12 shrink-0 rounded-xl py-1.5 text-center font-display leading-none ${late ? "bg-coral text-white" : e.due_date === today ? "bg-primary text-white" : "bg-surface"}`}>
+                    <span className="block text-xs">{formatDay(e.due_date!, { month: "short" })}</span>
+                    <span className="mt-0.5 block text-xl font-semibold">{Number(e.due_date!.slice(8))}</span>
+                  </time>
+                  <span className="min-w-0 leading-snug">
+                    <span className="block truncate font-semibold group-hover:underline">{e.title}</span>
+                    <span className="block truncate text-sm text-ink-soft">{late ? "Overdue" : relativeDay(e.due_date!, today)}{e.due_time ? `, ${formatTime(e.due_time)}` : ""}</span>
+                    {subject && <span className="block truncate text-sm text-ink-soft">{subject}</span>}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <div className="flex flex-1 flex-col items-start justify-center gap-4 rounded-sheet bg-wash p-6">
+          <p className="text-ink-soft">Nothing due. Add exams and projects so they don&apos;t surprise you.</p>
+          <Link href="/calendar" className="btn btn-soft"><CalendarPlusIcon size={20} weight="fill" /> Add a deadline</Link>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Subjects({ subjects, onCreate, onJoin }: { subjects: LibrarySubjectItem[]; onCreate: () => void; onJoin: () => void }) {
+  const shown = subjects.slice(0, 6);
+  return (
+    <section className="mt-10" aria-labelledby="home-subjects">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 id="home-subjects" className="text-xl font-semibold">Your subjects</h2>
+        <div className="flex gap-2">
+          <button type="button" className="btn btn-ghost max-sm:hidden" onClick={onJoin}><KeyIcon size={20} weight="fill" /> Join with a key</button>
+          <button type="button" className="btn btn-soft" onClick={onCreate}><PlusIcon size={20} weight="bold" /> New subject</button>
+        </div>
+      </div>
+      {shown.length ? (
+        <ul className="mt-3 grid gap-x-7 border-t border-line lg:grid-cols-2">
+          {shown.map((s) => (
+            <li key={s.id} className="border-b border-line">
+              <Link href={`/subjects/${s.id}`} transitionTypes={["nav-forward"]} className="group flex items-center gap-4 py-3">
+                <ViewTransition name={`cover-${s.id}`} share="morph" default="none">
+                  <div className="w-[4.75rem] shrink-0 overflow-hidden rounded-xl"><RoomCover cover={s.cover} roomId={s.id} name={s.name} className="aspect-[4/3] w-full" /></div>
+                </ViewTransition>
+                <div className="min-w-0 flex-1">
+                  <h3 className="line-clamp-2 text-lg font-semibold leading-snug group-hover:underline">{s.name}</h3>
+                  <div className="mt-1.5"><AvatarStack names={s.memberNames} total={s.memberCount} size={24} /></div>
+                </div>
+                {s.newCount > 0 && <span className="chip chip-sun shrink-0">{s.newCount > 9 ? "9+" : s.newCount} new</span>}
+                <CaretRightIcon size={16} weight="bold" aria-hidden className="shrink-0 text-ink-soft transition-transform group-hover:translate-x-1" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="panel mt-4 flex flex-wrap items-center gap-5 p-6" data-surface="neutral">
+          <Mascot name="flashcards" size={84} alt="" />
+          <div className="min-w-0 flex-1 basis-60">
+            <h3 className="text-lg">No subjects yet</h3>
+            <p className="mt-1 text-ink-soft">Create one for a class, or join a classmate&apos;s with their key.</p>
+          </div>
+        </div>
+      )}
+      {subjects.length > shown.length && <Link href="/subjects" className="link mt-4 inline-flex min-h-11 items-center">See all {subjects.length} subjects</Link>}
+    </section>
   );
 }

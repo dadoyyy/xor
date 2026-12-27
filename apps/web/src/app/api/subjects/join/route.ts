@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { recordWrongKey, tooManyWrongKeys } from "@/services/joinGuard";
 
 export async function POST(req: Request) {
   try {
@@ -49,39 +50,37 @@ export async function POST(req: Request) {
     }
 
     // 1. Check rate limit
-    const { count: failuresCount } = await supabase
-      .from("join_failures")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", user.id)
-      .gte("created_at", new Date(Date.now() - 10 * 60 * 1000).toISOString());
-
-    if ((failuresCount ?? 0) >= 8) {
+    if (await tooManyWrongKeys(user.id)) {
       return NextResponse.json(
-        { error: "Too many failed join attempts. Please try again in 10 minutes." },
+        { error: "Too many wrong keys. Try again in 10 minutes." },
         { status: 429 },
       );
     }
 
     // 2. Check preview status to distinguish wrong vs paused keys
-    const { data: previewData } = await supabase.rpc("preview_subject_by_key", {
+    const { data: previewData, error: previewErr } = await supabase.rpc("preview_subject_by_key", {
       p_key: cleanKey,
     });
+
+    // A server problem is not a wrong key, so don't count it as one.
+    if (previewErr) {
+      console.error("[join] preview failed:", previewErr.code, previewErr.message);
+      return NextResponse.json({ error: "Couldn't check that key. Try again in a moment." }, { status: 500 });
+    }
 
     const preview = Array.isArray(previewData) && previewData.length > 0 ? previewData[0] : null;
 
     if (!preview) {
-      try {
-        await supabase.from("join_failures").insert({ user_id: user.id });
-      } catch {}
+      await recordWrongKey(user.id);
       return NextResponse.json(
-        { error: "Invalid or expired invite key. Check the key and try again." },
+        { error: "No subject has this key. Check it and try again." },
         { status: 404 },
       );
     }
 
     if (!preview.share_enabled) {
       return NextResponse.json(
-        { error: "Invites have been paused by the owner for this subject." },
+        { error: "The owner has paused joining for this subject." },
         { status: 403 },
       );
     }

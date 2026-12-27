@@ -1,30 +1,29 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { startNavProgress } from "@/components/layout/NavProgress";
+import { noteChange } from "@/lib/copyAge";
 import { play } from "@/utils/sound";
 import CorgiLoader from "@/components/mascot/CorgiLoader";
-import QuizDoodles from "./QuizDoodles";
 import { useFeedback } from "@/components/ui/Feedback";
-import { qtypeLabel, type Response } from "@/utils/questions";
-import { submitQuizAttempt } from "../services/quizService";
 import { emitStreakUpdate } from "@/components/layout/StreakBadge";
-import type { TakeQuestion } from "../types";
-import { Check, ChevronLeft, ChevronRight, LayoutGrid, Timer } from "lucide-react";
+import { gradeAnswer, hasAnswer, isOpenQuestion } from "@/utils/gradeAnswer";
+import type { Response } from "@/utils/questions";
+import { useMistakeReview } from "../hooks/useMistakeReview";
+import { checkAnswer, clearAnswers, submitQuizAttempt, warmUp } from "../services/quizService";
+import type { Keys, Reveal, TakeQuestion } from "../types";
+import MistakeReview from "./MistakeReview";
+import QuestionCard from "./QuestionCard";
+import QuizBar from "./QuizBar";
 
-type Answers = Record<string, Response>;
-const LETTERS = "ABCDEFGHIJ";
+type ById<T> = Record<string, T>;
 
-function isAnswered(q: TakeQuestion, a: Response | undefined): boolean {
-  if (!a) return false;
-  if ("index" in a) return a.index != null;
-  if ("value" in a) return typeof a.value === "boolean";
-  if ("text" in a) return a.text.trim().length > 0;
-  if ("items" in a) return a.items.some((s) => s.trim());
-  if ("pairs" in a) return a.pairs.some((p) => p != null);
-  return false;
-}
-
+/**
+ * Answer a question and it shows right away if it was right. Everything is on one page,
+ * with the progress, filters and tools staying at the top.
+ *
+ * On a ranked try an answer is final once given (the server keeps the first one).
+ * Practice can also show all answers and start over. Mistakes can always be asked again.
+ */
 export default function QuizTaker(props: {
   roomId: string;
   quizId: string;
@@ -35,40 +34,140 @@ export default function QuizTaker(props: {
   serverNow: string;
   timeLimitMinutes: number | null;
   questions: TakeQuestion[];
+  revealed: ById<Reveal>;
+  /** Practice only. Null on a ranked try, where answers must not reach the browser early. */
+  keys: Keys | null;
 }) {
-  const { roomId, quizId, attemptId, questions, timeLimitMinutes } = props;
+  const { roomId, quizId, attemptId, questions, timeLimitMinutes, ranked, keys } = props;
   const router = useRouter();
-  const storageKey = `xor-attempt-${attemptId}`;
-  const [answers, setAnswers] = useState<Answers>({});
-  const [i, setI] = useState(0);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [showAll, setShowAll] = useState(false);
-  const { confirm } = useFeedback();
-  const submittedRef = useRef(false);
+  const { confirm, toast } = useFeedback();
+  const root = useRef<HTMLDivElement>(null);
 
-  // restore draft
+  // ---- answers: given ones are on the server, unfinished typing stays on this device
+  const [revealed, setRevealed] = useState(props.revealed);
+  const [checking, setChecking] = useState<ById<Response>>({});
+  const storageKey = `xor-attempt-${attemptId}`;
+  const [drafts, setDrafts] = useState<ById<Response>>({});
   useEffect(() => {
     try {
       const raw = localStorage.getItem(storageKey);
-      if (raw) setAnswers(JSON.parse(raw));
+      if (raw) setDrafts(JSON.parse(raw));
     } catch {}
   }, [storageKey]);
+  const setDraft = useCallback(
+    (id: string, r: Response | null) =>
+      setDrafts(({ [id]: _, ...rest }) => {
+        const next = r ? { ...rest, [id]: r } : rest;
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(next));
+        } catch {}
+        return next;
+      }),
+    [storageKey],
+  );
 
-  const save = (next: Answers) => {
-    setAnswers(next);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {}
+  /** Saves in the background, so finishing and starting over can wait for them. */
+  const saving = useRef(new Map<string, Promise<unknown>>());
+  const settled = () => Promise.allSettled(saving.current.values());
+  const give = useCallback(
+    async (q: TakeQuestion, response: Response) => {
+      if (saving.current.has(q.id) || !hasAnswer(response)) return;
+      const show = (reveal: Reveal) => {
+        play(reveal.right ? "success" : "error");
+        setRevealed((all) => ({ ...all, [q.id]: reveal }));
+      };
+      // Practice has the answers here already. A ranked try has to ask the server.
+      const key = keys?.[q.id];
+      if (key) show({ response, ...gradeAnswer(q.qtype, key.answer, response, Number(q.points))!, key: key.answer, explanation: key.explanation });
+      else setChecking((all) => ({ ...all, [q.id]: response }));
+      const save = checkAnswer(attemptId, q.id, response);
+      saving.current.set(q.id, save);
+      try {
+        const reveal = await save;
+        if (!key) show(reveal);
+        setDraft(q.id, null);
+      } catch (e) {
+        if (key) setRevealed(({ [q.id]: _, ...rest }) => rest);
+        toast({ kind: "error", title: "That answer wasn't saved", body: e instanceof Error ? e.message : undefined });
+      } finally {
+        saving.current.delete(q.id);
+        if (!key) setChecking(({ [q.id]: _, ...rest }) => rest);
+      }
+    },
+    [attemptId, keys, setDraft, toast],
+  );
+  useEffect(() => warmUp(attemptId), [attemptId]);
+
+  // ---- what is shown: a filter, a search and an order
+  const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [order, setOrder] = useState<string[] | null>(null);
+  const [showKeys, setShowKeys] = useState(false);
+  const [working, setWorking] = useState(false);
+
+  const numbers = useMemo(() => new Map(questions.map((q, k) => [q.id, k + 1])), [questions]);
+  const review = useMistakeReview(attemptId, questions, revealed);
+  const wrong = Object.values(revealed).filter((r) => !r.right).length;
+  const right = Object.values(revealed).filter((r) => r.right).length;
+  const isDone = useCallback((q: TakeQuestion) => !!revealed[q.id] || hasAnswer(drafts[q.id]), [drafts, revealed]);
+  const answered = questions.filter(isDone).length;
+
+  const shown = useMemo(() => {
+    const byId = new Map(questions.map((q) => [q.id, q]));
+    const words = search.trim().toLowerCase();
+    return (order ? order.map((id) => byId.get(id)!) : questions).filter((q) => {
+      if (filter !== "all" && filter !== "mistakes" && q.qtype !== filter) return false;
+      if (!words) return true;
+      const text = [q.prompt, ...(q.choices?.options ?? []), ...(q.choices?.left ?? []), ...(q.choices?.right ?? []), (filter !== "mistakes" && revealed[q.id]?.explanation) || ""];
+      return text.some((t) => t.toLowerCase().includes(words)) || words === String(numbers.get(q.id));
+    });
+  }, [filter, numbers, order, questions, revealed, search]);
+
+  const toTop = () => root.current?.closest("[data-scroll]")?.scrollTo({ top: 0 });
+  const pickFilter = (id: string) => {
+    setFilter(id);
+    if (id === "mistakes") review.enter();
+    // Only go back up when the list is already past its start.
+    if ((root.current?.getBoundingClientRect().top ?? 0) < 0) toTop();
   };
-  const setAnswer = (qid: string, a: Response) => save({ ...answers, [qid]: a });
 
-  // timer (corrected for clock difference between phone and server)
-  const deadline = useMemo(() => {
-    if (!timeLimitMinutes) return null;
-    const skew = Date.now() - new Date(props.serverNow).getTime();
-    return new Date(props.startedAt).getTime() + skew + timeLimitMinutes * 60_000;
-  }, [timeLimitMinutes, props.serverNow, props.startedAt]);
+  function shuffle() {
+    if (order) return setOrder(null);
+    const ids = questions.map((q) => q.id);
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+    }
+    setOrder(ids);
+    toTop();
+  }
+
+  const [startedAt, setStartedAt] = useState(props.startedAt);
+  const startOver = async () => {
+    if (!(await confirm({ title: "Start this practice over?", body: "All answers in this try are cleared.", confirmLabel: "Start over" }))) return;
+    setWorking(true);
+    try {
+      await settled();
+      setStartedAt((await clearAnswers(attemptId)).startedAt);
+      setRevealed({});
+      setDrafts({});
+      review.reset();
+      try {
+        localStorage.removeItem(storageKey);
+      } catch {}
+      setShowKeys(false);
+      setFilter("all");
+      toTop();
+    } catch (e) {
+      toast({ kind: "error", title: "It couldn't start over", body: e instanceof Error ? e.message : undefined });
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  // ---- timer, corrected for the difference between this device's clock and the server's
+  const [skew] = useState(() => Date.now() - new Date(props.serverNow).getTime());
+  const deadline = timeLimitMinutes ? new Date(startedAt).getTime() + skew + timeLimitMinutes * 60_000 : null;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!deadline) return;
@@ -77,7 +176,7 @@ export default function QuizTaker(props: {
   }, [deadline]);
   const remaining = deadline ? Math.max(0, deadline - now) : null;
 
-  // timer sounds: a heads-up at 1 minute left, then a tick each of the last 10 seconds
+  // a heads-up at 1 minute left, then a tick in each of the last 10 seconds
   const lastSec = useRef<number | null>(null);
   useEffect(() => {
     if (remaining == null) return;
@@ -90,339 +189,131 @@ export default function QuizTaker(props: {
     else if (sec <= 10 && sec > 0) play("tick");
   }, [remaining]);
 
-  const submit = useCallback(
+  // ---- finish
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submittedRef = useRef(false);
+  const goTo = useCallback((id: string) => {
+    setFilter("all");
+    setSearch("");
+    requestAnimationFrame(() => {
+      const card = root.current?.querySelector<HTMLElement>(`[data-question="${id}"]`);
+      card?.scrollIntoView({ block: "start" });
+      card?.focus({ preventScroll: true });
+    });
+  }, []);
+
+  const finish = useCallback(
     async (auto = false) => {
       if (submittedRef.current) return;
-      if (!auto) {
-        const missing = questions.filter((q) => !isAnswered(q, answers[q.id])).length;
-        if (missing) {
-          const ok = await confirm({
-            title: `${missing} question${missing > 1 ? "s" : ""} unanswered`,
-            body: "Unanswered questions get 0 points. Submit anyway?",
-            confirmLabel: "Submit quiz",
-            cancelLabel: "Keep answering",
-          });
-          if (!ok) return;
-        }
+      const open = questions.filter((q) => !isDone(q));
+      if (!auto && open.length) {
+        const ok = await confirm({
+          title: `${open.length} question${open.length > 1 ? "s" : ""} unanswered`,
+          body: ranked ? "They get 0 points, and this score goes on the ranking. You can't take it back." : "They get 0 points. Finish anyway?",
+          confirmLabel: "Finish quiz",
+          cancelLabel: "Keep answering",
+        });
+        if (!ok) return goTo(open[0]!.id);
       }
       submittedRef.current = true;
       play("submit");
       setSubmitting(true);
       setError(null);
       try {
-        const res = await submitQuizAttempt(attemptId, answers);
-        if (res?.streak) {
-          emitStreakUpdate(res.streak);
-        }
+        await settled();
+        // Checked answers are on the server. Practice sends them too, in case one couldn't be saved.
+        const given = keys ? Object.fromEntries(Object.entries(revealed).map(([id, a]) => [id, a.response as Response])) : {};
+        const res = await submitQuizAttempt(attemptId, { ...drafts, ...given });
+        if (res?.streak) emitStreakUpdate(res.streak);
         try {
           localStorage.removeItem(storageKey);
         } catch {}
-        startNavProgress();
         router.replace(`/subjects/${roomId}/quizzes/${quizId}/results/${attemptId}`);
+        noteChange();
       } catch (e) {
         submittedRef.current = false;
         setSubmitting(false);
-        setError(e instanceof Error ? e.message : "Couldn't submit.");
+        setError(e instanceof Error ? e.message : "Couldn't finish the quiz.");
       }
     },
-    [answers, attemptId, confirm, questions, quizId, roomId, router, storageKey],
+    [attemptId, confirm, drafts, goTo, isDone, keys, questions, quizId, ranked, revealed, roomId, router, storageKey],
   );
-
   useEffect(() => {
-    if (remaining === 0) submit(true);
-  }, [remaining, submit]);
+    if (remaining === 0) finish(true);
+  }, [remaining, finish]);
 
-  const q = questions[i];
-  const answeredCount = questions.filter((x) => isAnswered(x, answers[x.id])).length;
-
-  if (submitting)
+  // Only what the AI still has to read takes time. Everything else already has its points.
+  const needsAI = questions.some((q) => (revealed[q.id] ? !revealed[q.id]!.final : hasAnswer(drafts[q.id])));
+  if (submitting && needsAI)
     return (
       <div className="flex min-h-[50dvh] flex-col items-center justify-center px-6 py-12 text-center">
         <CorgiLoader variant="grading" size={140} />
         <p className="mt-3 text-sm text-ink-soft">Written answers get AI feedback, so this can take a little while.</p>
       </div>
     );
-
-  if (!q) return <p>This quiz has no questions.</p>;
-
-  const mm = remaining != null ? Math.floor(remaining / 60000) : 0;
-  const ss = remaining != null ? Math.floor((remaining % 60000) / 1000) : 0;
-
-  const timer =
-    remaining != null ? (
-      <span
-        className={`chip px-3 py-1.5 text-base ${remaining < 60_000 ? "border-coral bg-coral text-white" : "border-sun bg-sun-tint"}`}
-        role="timer"
-        aria-live={remaining < 60_000 ? "assertive" : "off"}
-      >
-        <Timer size={16} /> {mm}:{String(ss).padStart(2, "0")}
-      </span>
-    ) : null;
-
-  const progress = ((i + 1) / questions.length) * 100;
-  const isLast = i === questions.length - 1;
+  if (!questions.length) return <p>This quiz has no questions.</p>;
 
   return (
-    <div>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="truncate text-xl font-semibold sm:text-2xl">{props.title}</h2>
-          <p className="text-sm font-semibold text-ink-soft">{props.ranked ? "Ranked attempt" : "Practice run"}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {timer}
-          <button className="btn btn-sm" onClick={() => setShowAll((v) => !v)} aria-expanded={showAll}>
-            <LayoutGrid size={16} /> {answeredCount}/{questions.length} <span className="hidden sm:inline">answered</span>
-          </button>
-        </div>
-      </div>
+    <div ref={root} className="quiz-sheet">
+      <header>
+        <h1 className="text-2xl leading-tight sm:text-3xl">{props.title}</h1>
+        <p className="mt-1.5 text-ink-soft">{ranked ? "This try counts on the ranking, so your first answer is final." : "Practice. Your rank stays the same, and you can try again."}</p>
+      </header>
 
-      {/* all-questions jump list */}
-      {showAll && (
-        <nav aria-label="Questions" className="card mb-4 flex flex-wrap gap-1.5 p-4">
-          {questions.map((x, k) => {
-            const done = isAnswered(x, answers[x.id]);
-            return (
-              <button
-                key={x.id}
-                onClick={() => {
-                  setI(k);
-                  setShowAll(false);
-                }}
-                aria-current={k === i ? "step" : undefined}
-                aria-label={`Question ${k + 1}${done ? ", answered" : ""}`}
-                className={`grid size-9 place-items-center rounded-xl border-2 text-sm font-bold transition-colors ${
-                  k === i ? "border-grape bg-grape text-white" : done ? "border-sun bg-sun-tint" : "border-line bg-white hover:bg-lilac"
-                }`}
-              >
-                {k + 1}
-              </button>
-            );
-          })}
-        </nav>
+      <QuizBar
+        questions={questions}
+        answered={answered}
+        right={right}
+        wrong={wrong}
+        mistakes={review.left}
+        remaining={remaining}
+        filter={filter}
+        onFilter={pickFilter}
+        search={search}
+        onSearch={setSearch}
+        shuffled={!!order}
+        onShuffle={shuffle}
+        practice={ranked ? null : { showing: showKeys, busy: working, onShow: () => setShowKeys(!showKeys), onReset: startOver }}
+        finishing={submitting}
+        onFinish={() => finish(false)}
+      />
+
+      {error && <p role="alert" className="notice notice-error mt-4">{error} Your answers are still here.</p>}
+
+      {filter === "mistakes" ? (
+        <MistakeReview review={review} questions={shown} numbers={numbers} reveals={revealed} showKeys={showKeys} onNext={toTop} onBack={() => pickFilter("all")} />
+      ) : shown.length ? (
+        <ol className="quiz-questions">
+          {shown.map((q) => (
+            <QuestionCard
+              key={q.id}
+              q={q}
+              number={numbers.get(q.id)!}
+              reveal={revealed[q.id]}
+              checking={checking[q.id]}
+              draft={drafts[q.id]}
+              shownKey={showKeys ? keys?.[q.id] : undefined}
+              onDraft={setDraft}
+              onGive={give}
+            />
+          ))}
+        </ol>
+      ) : (
+        <p className="panel mt-5 px-6 py-12 text-center text-ink-soft">
+          No question matches your search.
+        </p>
       )}
 
-      {/* the stage */}
-      <section className="quiz-stage @container relative overflow-hidden rounded-[20px] bg-[#F7F5FF] shadow-none">
-        <div className="h-2 bg-white" role="progressbar" aria-valuemin={1} aria-valuemax={questions.length} aria-valuenow={i + 1} aria-label="Quiz progress">
-          <div className="h-full rounded-r-full bg-[#5223BD] transition-all duration-300" style={{ width: `${progress}%` }} />
+      {answered === questions.length && filter === "all" && !search && !isOpenEnded(questions, revealed) && (
+        <div className="fade-in mt-6 flex flex-wrap items-center justify-between gap-4 rounded-sheet bg-sun p-5 sm:px-7">
+          <p className="text-lg font-semibold">That was the last one. {right} of {questions.length} right.</p>
+          <button type="button" className="btn btn-primary" disabled={submitting} onClick={() => finish(false)}>Finish quiz</button>
         </div>
-
-        <div className="relative flex flex-col px-4 pb-6 pt-6 sm:px-8 @[66rem]:min-h-[22rem]">
-          <div className="text-center">
-            <span className="inline-flex items-center rounded-full bg-white px-3 py-1 text-xs font-bold text-[#5223BD]">
-              Question {i + 1} of {questions.length}
-            </span>
-            <p className="mt-1 text-xs font-bold text-ink-soft">
-              {qtypeLabel(q.qtype)} · {q.points} pt{Number(q.points) === 1 ? "" : "s"}
-            </p>
-            <h3 className="mx-auto mt-3 max-w-2xl whitespace-pre-line font-display text-lg sm:text-2xl font-bold leading-snug text-ink">{q.prompt}</h3>
-          </div>
-
-          <div className="my-5 border-t border-black/5" />
-
-          <div key={q.id} className="pop mx-auto w-full max-w-xl">
-            <QuestionInput q={q} value={answers[q.id]} onChange={(a) => setAnswer(q.id, a)} />
-          </div>
-
-          {error && <p className="mx-auto mt-4 w-full max-w-xl rounded-[12px] bg-[#FDE8E8] px-3.5 py-2.5 text-xs font-semibold text-coral">{error}</p>}
-
-          <div className="mx-auto mt-6 flex w-full max-w-xl items-center justify-between gap-3">
-            <button className="btn btn-secondary btn-sm shadow-none text-xs" data-sfx="none" onClick={() => { play("next"); setI((k) => Math.max(0, k - 1)); }} disabled={i === 0}>
-              <ChevronLeft size={16} /> Back
-            </button>
-            {!isLast && (
-              <button className="btn btn-ghost btn-sm shadow-none text-xs hidden sm:inline-flex" onClick={() => submit(false)}>
-                Submit now
-              </button>
-            )}
-            {isLast ? (
-              <button className="btn btn-primary btn-sm shadow-none text-xs" onClick={() => submit(false)}>
-                Submit quiz
-              </button>
-            ) : (
-              <button className="btn btn-primary btn-sm shadow-none text-xs" data-sfx="none" onClick={() => { play("next"); setI((k) => k + 1); }}>
-                Next <ChevronRight size={16} />
-              </button>
-            )}
-          </div>
-          {!isLast && (
-            <div className="mt-3 text-center sm:hidden">
-              <button className="btn btn-ghost btn-sm shadow-none text-xs" onClick={() => submit(false)}>
-                Submit now
-              </button>
-            </div>
-          )}
-        </div>
-      </section>
+      )}
     </div>
   );
 }
 
-function Pill({
-  selected,
-  onClick,
-  letter,
-  children,
-  role = "radio",
-}: {
-  selected: boolean;
-  onClick: () => void;
-  letter?: React.ReactNode;
-  children: React.ReactNode;
-  role?: string;
-}) {
-  return (
-    <button
-      type="button"
-      role={role}
-      aria-checked={selected}
-      data-sfx="none"
-      onClick={() => {
-        play("select");
-        onClick();
-      }}
-      className={`flex min-h-[44px] w-full items-center gap-3 rounded-[12px] px-3.5 py-2.5 text-left font-semibold transition-all active:scale-[0.98] shadow-none ${
-        selected
-          ? "bg-[#5223BD] text-white"
-          : "bg-white text-ink hover:bg-[#EFE9FF]"
-      }`}
-    >
-      {letter != null && (
-        <span
-          className={`grid size-7 shrink-0 place-items-center rounded-full font-display text-xs font-bold ${
-            selected ? "bg-white text-[#5223BD]" : "bg-[#F7F5FF] text-[#5223BD]"
-          }`}
-        >
-          {letter}
-        </span>
-      )}
-      <span className="min-w-0 flex-1 text-sm font-semibold">{children}</span>
-      {selected && <Check size={16} className="shrink-0" />}
-    </button>
-  );
-}
-
-const fieldCls = "w-full rounded-[10px] border border-line bg-paper px-4 py-2.5 text-base outline-none focus:border-grape focus:ring-2 focus:ring-grape/20 transition";
-
-function QuestionInput({ q, value, onChange }: { q: TakeQuestion; value: Response | undefined; onChange: (a: Response) => void }) {
-  switch (q.qtype) {
-    case "multiple_choice": {
-      const sel = value && "index" in value ? value.index : null;
-      return (
-        <div className="grid gap-3" role="radiogroup" aria-label="Choices">
-          {(q.choices?.options ?? []).map((o, k) => (
-            <Pill key={k} selected={sel === k} onClick={() => onChange({ index: k })} letter={LETTERS[k]}>
-              {o}
-            </Pill>
-          ))}
-        </div>
-      );
-    }
-    case "true_false": {
-      const sel = value && "value" in value ? value.value : null;
-      return (
-        <div className="grid gap-3" role="radiogroup" aria-label="True or false">
-          {[true, false].map((v) => (
-            <Pill key={String(v)} selected={sel === v} onClick={() => onChange({ value: v })} letter={v ? "T" : "F"}>
-              {v ? "True" : "False"}
-            </Pill>
-          ))}
-        </div>
-      );
-    }
-    case "identification":
-    case "fill_blank":
-      return (
-        <input
-          className={fieldCls}
-          placeholder="Type your answer"
-          value={value && "text" in value ? value.text : ""}
-          onChange={(e) => onChange({ text: e.target.value })}
-          aria-label="Your answer"
-          autoComplete="off"
-        />
-      );
-    case "enumeration": {
-      const n = q.choices?.count ?? 3;
-      const items = value && "items" in value ? value.items : [];
-      return (
-        <ol className="grid gap-3">
-          {Array.from({ length: n }).map((_, k) => (
-            <li key={k} className="flex items-center gap-3">
-              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white font-display text-sm font-bold text-grape">{k + 1}</span>
-              <input
-                className={fieldCls.replace("text-lg", "text-base")}
-                value={items[k] ?? ""}
-                aria-label={`Item ${k + 1}`}
-                autoComplete="off"
-                onChange={(e) => {
-                  const next = Array.from({ length: n }, (_, j) => items[j] ?? "");
-                  next[k] = e.target.value;
-                  onChange({ items: next });
-                }}
-              />
-            </li>
-          ))}
-        </ol>
-      );
-    }
-    case "matching": {
-      const left = q.choices?.left ?? [];
-      const right = q.choices?.right ?? [];
-      const pairs = value && "pairs" in value ? value.pairs : [];
-      return (
-        <div className="grid gap-4">
-          <ul className="grid gap-1.5 rounded-2xl bg-sun-tint p-4 text-sm font-semibold">
-            {right.map((r, k) => (
-              <li key={k} className="flex gap-2">
-                <span className="font-display font-bold text-grape">{LETTERS[k]}.</span> {r}
-              </li>
-            ))}
-          </ul>
-          {left.map((l, k) => (
-            <div key={k} className="flex items-center gap-3 rounded-[10px] border border-line bg-paper p-2 pl-4">
-              <span className="min-w-0 flex-1 font-bold">{l}</span>
-              <select
-                className="rounded-[8px] border border-line bg-lilac px-3 py-2 font-bold outline-none focus:border-grape"
-                aria-label={`Match for ${l}`}
-                value={pairs[k] ?? ""}
-                onChange={(e) => {
-                  const next = Array.from({ length: left.length }, (_, j) => pairs[j] ?? null);
-                  next[k] = e.target.value === "" ? null : Number(e.target.value);
-                  play("select");
-                  onChange({ pairs: next });
-                }}
-              >
-                <option value="">Pick…</option>
-                {right.map((_, j) => (
-                  <option key={j} value={j}>
-                    {LETTERS[j]}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ))}
-        </div>
-      );
-    }
-    case "scenario":
-    case "essay":
-      return (
-        <div>
-          <textarea
-            className={`${fieldCls} min-h-56 text-base leading-relaxed`}
-            placeholder="Write your answer…"
-            value={value && "text" in value ? value.text : ""}
-            onChange={(e) => onChange({ text: e.target.value })}
-            maxLength={6000}
-            aria-label="Your answer"
-          />
-          <p className="mt-2 text-center text-xs text-ink-soft">Graded by AI against a model answer. Partial credit is possible.</p>
-        </div>
-      );
-    default:
-      return null;
-  }
-}
-
+/** Some answers are only graded at the end, so the count isn't known yet. */
+const isOpenEnded = (questions: TakeQuestion[], revealed: ById<Reveal>) => questions.some((q) => isOpenQuestion(q.qtype) || !revealed[q.id]);

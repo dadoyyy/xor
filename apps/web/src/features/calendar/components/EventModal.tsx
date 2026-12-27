@@ -1,225 +1,93 @@
 "use client";
-
 import { useState } from "react";
-import { X, Calendar, Clock, AlertCircle } from "lucide-react";
+import DateField from "@/components/ui/DateField";
+import Dialog from "@/components/ui/Dialog";
+import Select, { type SelectOption } from "@/components/ui/Select";
+import TimeField from "@/components/ui/TimeField";
 import type { CalendarEvent, CalendarEventPriority, CalendarEventType } from "@/types/subject";
-import type { LibrarySubjectItem } from "@/features/rooms/components/LibraryClient";
+import { KINDS, type SubjectOption } from "../types";
 
-export default function EventModal({
-  event,
-  initialDate,
-  subjects,
-  onClose,
-  onSave,
-}: {
-  event?: CalendarEvent | null;
-  initialDate?: string | null;
-  subjects: LibrarySubjectItem[];
-  onClose: () => void;
-  onSave: (saved: CalendarEvent) => void;
-}) {
+const PRIORITIES: SelectOption<CalendarEventPriority>[] = [
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Normal" },
+  { value: "high", label: "High" },
+];
+
+export default function EventModal({ event, initialDate, subjects, onClose, onSave }: { event?: CalendarEvent; initialDate?: string; subjects: SubjectOption[]; onClose: () => void; onSave: (saved: CalendarEvent) => void }) {
   const [title, setTitle] = useState(event?.title ?? "");
   const [description, setDescription] = useState(event?.description ?? "");
-  const [eventType, setEventType] = useState<CalendarEventType>(event?.event_type ?? "assignment");
+  const [kind, setKind] = useState<CalendarEventType>(event?.event_type ?? (initialDate === "" ? "backlog" : "assignment"));
   const [priority, setPriority] = useState<CalendarEventPriority>(event?.priority ?? "medium");
-  const [subjectId, setSubjectId] = useState<string>(event?.subject_id ?? "");
-  const [dueDate, setDueDate] = useState<string>(event?.due_date ?? initialDate ?? "");
-  const [dueTime, setDueTime] = useState<string>(event?.due_time ? event.due_time.slice(0, 5) : "");
-  const [submitting, setSubmitting] = useState(false);
+  const [subjectId, setSubjectId] = useState(event?.subject_id ?? "");
+  const [date, setDate] = useState(event ? (event.due_date ?? "") : (initialDate ?? ""));
+  const [time, setTime] = useState(event?.due_time?.slice(0, 5) ?? "");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim()) {
-      setError("Please enter an event title.");
-      return;
-    }
-    setSubmitting(true);
+    if (!title.trim() || busy) return;
+    setBusy(true);
     setError(null);
-
     try {
-      const payload = {
-        title: title.trim(),
-        description: description.trim() || null,
-        event_type: eventType,
-        priority,
-        subject_id: subjectId || null,
-        due_date: dueDate || null,
-        due_time: dueTime || null,
-      };
-
       const res = await fetch(event ? `/api/calendar/${event.id}` : "/api/calendar", {
         method: event ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ title: title.trim(), description: description.trim() || null, event_type: kind, priority, subject_id: subjectId || null, due_date: date || null, due_time: (date && time) || null }),
       });
-
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to save calendar event.");
-      }
-
+      if (!res.ok) throw new Error(data.error || "It wasn't saved. Try again.");
       onSave(data.event);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
-    } finally {
-      setSubmitting(false);
+      setError(err instanceof Error ? err.message : "It wasn't saved. Try again.");
+      setBusy(false);
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4 backdrop-blur-xs">
-      <div className="card w-full max-w-lg p-6 space-y-4">
-        <div className="flex items-center justify-between border-b-2 border-line pb-3">
-          <h2 className="font-display text-xl font-bold">
-            {event ? "Edit Event" : "Add Calendar Event"}
-          </h2>
-          <button onClick={onClose} className="btn btn-ghost btn-sm p-1">
-            <X size={20} />
-          </button>
+    <Dialog title={event ? "Edit" : "Add to calendar"} onClose={onClose}>
+      <form onSubmit={submit} className="grid gap-4">
+        <div>
+          <label className="label" htmlFor="ev-title">What is it?</label>
+          <input id="ev-title" data-autofocus className="input" required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Biology lab report" />
         </div>
-
-        {error && (
-          <div className="flex items-center gap-2 rounded-xl border-2 border-coral bg-coral-tint p-3 text-xs font-semibold text-coral">
-            <AlertCircle size={16} className="shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="label" htmlFor="event-title">
-              Title <span className="text-coral">*</span>
-            </label>
-            <input
-              id="event-title"
-              type="text"
-              required
-              maxLength={120}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Midterm Exam, Biology Lab Report"
-              className="input font-semibold"
-              autoFocus
-            />
-            <span className="text-[11px] text-ink-soft">{title.length}/120 characters</span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label">Event Type</label>
-              <select
-                value={eventType}
-                onChange={(e) => setEventType(e.target.value as CalendarEventType)}
-                className="input text-sm capitalize"
-              >
-                <option value="assignment">Assignment</option>
-                <option value="project">Project</option>
-                <option value="exam">Exam</option>
-                <option value="backlog">Backlog</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="label">Priority</label>
-              <select
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as CalendarEventPriority)}
-                className="input text-sm capitalize"
-              >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="label">Link to Subject (Optional)</label>
-            <select
-              value={subjectId}
-              onChange={(e) => setSubjectId(e.target.value)}
-              className="input text-sm"
-            >
-              <option value="">No subject linked</option>
-              {subjects.map((sub) => (
-                <option key={sub.id} value={sub.id}>
-                  {sub.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label" htmlFor="due-date">
-                Due Date
+        <fieldset>
+          <legend className="label">Kind</legend>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(4,auto)]">
+            {(Object.keys(KINDS) as CalendarEventType[]).map((k) => (
+              <label key={k} className="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border-2 border-transparent bg-wash px-1 text-sm font-semibold hover:bg-primary-tint transition-colors has-[:checked]:border-primary has-[:checked]:bg-primary-tint has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary">
+                <input type="radio" name="kind" className="sr-only" checked={kind === k} onChange={() => setKind(k)} />
+                <span className={`size-2 rounded-full ${KINDS[k].dot}`} /> {KINDS[k].label}
               </label>
-              <div className="relative">
-                <input
-                  id="due-date"
-                  type="date"
-                  value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
-                  className="input text-sm"
-                />
-              </div>
-              <span className="text-[11px] text-ink-soft">Leave blank for Backlog</span>
-            </div>
-
-            <div>
-              <label className="label" htmlFor="due-time">
-                Time (Optional)
-              </label>
-              <div className="relative">
-                <input
-                  id="due-time"
-                  type="time"
-                  value={dueTime}
-                  onChange={(e) => setDueTime(e.target.value)}
-                  className="input text-sm"
-                />
-              </div>
-            </div>
+            ))}
           </div>
-
+        </fieldset>
+        <div className="grid grid-cols-2 gap-3">
+          <div><label className="label" htmlFor="ev-date">Date</label><DateField id="ev-date" value={date} onChange={setDate} /></div>
+          <div><label className="label" htmlFor="ev-time">Time</label><TimeField id="ev-time" value={time} disabled={!date} onChange={setTime} /></div>
+          <p className="hint col-span-2 -mt-1.5">No date yet? Leave it empty and it goes to Someday.</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-[1.6fr_1fr]">
           <div>
-            <label className="label" htmlFor="event-description">
-              Description (Optional)
-            </label>
-            <textarea
-              id="event-description"
-              rows={2}
-              maxLength={500}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Key notes, grading rubric, or study links..."
-              className="input text-sm"
-            />
-            <span className="text-[11px] text-ink-soft">{description.length}/500 characters</span>
+            <label className="label" htmlFor="ev-subject">Subject</label>
+            <Select id="ev-subject" label="Subject" className="w-full" value={subjectId} onChange={setSubjectId} options={[{ value: "", label: "None" }, ...subjects.map((s) => ({ value: s.id, label: s.name }))]} />
           </div>
-
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={submitting}
-              className="btn btn-secondary"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting || !title.trim()}
-              className="btn btn-primary"
-            >
-              {submitting ? "Saving…" : event ? "Save Changes" : "Create Event"}
-            </button>
+          <div>
+            <label className="label" htmlFor="ev-priority">Priority</label>
+            <Select id="ev-priority" label="Priority" className="w-full" align="end" value={priority} onChange={setPriority} options={PRIORITIES} />
           </div>
-        </form>
-      </div>
-    </div>
+        </div>
+        <div>
+          <label className="label" htmlFor="ev-notes">Notes <span className="font-normal text-ink-soft">(optional)</span></label>
+          <textarea id="ev-notes" className="input" rows={2} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
+        </div>
+        {error && <p role="alert" className="notice notice-error">{error}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !title.trim()}>{busy && <span className="spinner" aria-hidden />}{busy ? "Saving" : event ? "Save" : "Add"}</button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
-

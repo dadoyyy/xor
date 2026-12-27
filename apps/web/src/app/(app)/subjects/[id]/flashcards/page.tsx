@@ -1,16 +1,13 @@
 import Link from "next/link";
 import { requireRoom } from "@/services/authService";
-import Mascot from "@/components/ui/Mascot";
+import EmptyState from "@/components/ui/EmptyState";
 import DeleteButton from "@/components/ui/DeleteButton";
 import { Plus } from "lucide-react";
-import LinkSpinner from "@/components/ui/LinkSpinner";
 import MarkSeen from "@/components/ui/MarkSeen";
 import { NewTag } from "@/components/ui/Badges";
 import { getSeenAt, isNew } from "@/services/seenService";
 
 export const metadata = { title: "xor" };
-
-const DIFF_TINT: Record<string, string> = { easy: "bg-lilac", medium: "border-sun bg-sun-tint", hard: "border-grape/40 bg-grape-tint text-grape", mixed: "bg-white" };
 
 export default async function Flashcards({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -26,82 +23,43 @@ export default async function Flashcards({ params }: { params: Promise<{ id: str
       .order("created_at", { ascending: false }),
   ]);
 
-  let decks = deckRes.data;
-  if (deckRes.error) {
-    const { data: legacyDecks } = await supabase
-      .from("decks")
-      .select("id, title, difficulty, created_at, created_by, profiles(username), cards(count)")
-      .eq("room_id", id)
-      .order("created_at", { ascending: false });
-    if (legacyDecks) decks = legacyDecks;
-  }
+  if (deckRes.error) throw new Error(`Failed to load decks: ${deckRes.error.message}`);
+  const decks = deckRes.data;
 
   return (
-    <div className="grid gap-6">
+    <div>
       <MarkSeen roomId={id} section="flashcards" />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-lg sm:text-xl font-bold text-ink">Flashcard decks</h2>
-        {canEdit && (
-          <Link href={`/subjects/${id}/flashcards/new`} className="btn btn-primary btn-sm shadow-none">
-            <Plus size={16} />
-            <span>New deck</span>
-          </Link>
-        )}
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl">Decks {!!decks?.length && <span className="tnum font-medium text-ink-soft">{decks.length}</span>}</h2>
+        {canEdit && <Link href={`/subjects/${id}/flashcards/new`} className="btn btn-primary"><Plus size={18} /> New deck</Link>}
       </div>
 
       {!decks?.length ? (
-        <div className="rounded-[20px] bg-[#F7F5FF] flex flex-col items-center px-6 py-12 text-center shadow-none select-none">
-          <Mascot size={64} mood="think" />
-          <p className="mt-3 font-display text-base font-bold text-ink">No decks yet</p>
-          <p className="text-xs text-ink-soft mb-3">Make one from your uploaded materials in a few seconds.</p>
-          {canEdit && (
-            <Link href={`/subjects/${id}/flashcards/new`} className="btn btn-primary btn-sm shadow-none text-xs">
-              Create first deck
-            </Link>
-          )}
-        </div>
+        <div className="mt-4"><EmptyState mascot="flashcards" title="No decks yet">{canEdit ? "Make one from your files, or paste text from any AI." : "The owner or an editor can make one from the files."}</EmptyState></div>
       ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {decks.map((d) => {
+        <ul className="stagger mt-5 grid gap-x-5 gap-y-7 sm:grid-cols-2 lg:grid-cols-3">
+          {decks.map((d, i) => {
             const count = (d.cards as unknown as { count: number }[])?.[0]?.count ?? 0;
             const author = (d.profiles as unknown as { username: string | null })?.username ?? "someone";
             return (
-              <li
-                key={d.id}
-                className="rounded-[20px] bg-[#F7F5FF] p-5 flex flex-col justify-between shadow-none transition hover:bg-[#EFE9FF]/60 select-none"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-ink-soft">
-                      {d.difficulty}
-                    </span>
+              <li key={d.id} className="group relative" style={{ "--i": i } as React.CSSProperties}>
+                {/* a small pile of index cards */}
+                <span aria-hidden className="absolute inset-x-3 -bottom-2 top-3 rounded-card bg-primary transition-transform duration-300 group-hover:translate-y-1 group-hover:rotate-1" />
+                <span aria-hidden className="absolute inset-x-1.5 -bottom-1 top-2 rounded-card bg-sun transition-transform duration-300 group-hover:-rotate-1" />
+                <div className="card relative flex min-h-44 flex-col p-5">
+                  <div className="flex items-start gap-2">
+                    <h3 className="min-w-0 flex-1 text-lg leading-snug">
+                      <Link href={`/subjects/${id}/flashcards/${d.id}`} className="line-clamp-3 after:absolute after:inset-0 after:rounded-card">{d.title}</Link>
+                    </h3>
                     <NewTag show={isNew(d.created_at, d.created_by, seenAt, user.id)} />
                   </div>
-                  <Link href={`/subjects/${id}/flashcards/${d.id}`} className="block group mt-2">
-                    <h3 className="font-display text-base font-bold text-ink group-hover:text-[#5223BD] transition truncate">
-                      {d.title}
-                    </h3>
-                    <p className="mt-1 text-xs text-ink-soft">
-                      {count} {count === 1 ? "card" : "cards"} · by {author}
+                  <div className="mt-auto flex items-end justify-between gap-2 pt-5">
+                    <p className="text-[0.9375rem] text-ink-soft">
+                      <span className="tnum block font-bold text-ink">{count} {count === 1 ? "card" : "cards"}</span>
+                      by {d.created_by === user.id ? "you" : author}
                     </p>
-                  </Link>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-black/5 flex items-center justify-between">
-                  <Link
-                    href={`/subjects/${id}/flashcards/${d.id}`}
-                    className="btn btn-primary btn-sm shadow-none text-xs"
-                  >
-                    Study deck
-                  </Link>
-                  {(d.created_by === user.id || isOwner) && (
-                    <DeleteButton
-                      table="decks"
-                      id={d.id}
-                      label={`Delete deck ${d.title}`}
-                      confirmText="Delete this deck?"
-                    />
-                  )}
+                    {(d.created_by === user.id || isOwner) && <span className="relative z-10 -mb-2 -mr-2"><DeleteButton table="decks" id={d.id} label={`Delete deck ${d.title}`} confirmText="Delete this deck?" /></span>}
+                  </div>
                 </div>
               </li>
             );
@@ -111,4 +69,3 @@ export default async function Flashcards({ params }: { params: Promise<{ id: str
     </div>
   );
 }
-

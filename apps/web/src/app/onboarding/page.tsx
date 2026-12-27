@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { AuthShell, UsernameForm } from "@/features/auth";
+import { AuthShell, safeNext, UsernameForm } from "@/features/auth";
 
 export const metadata = { title: "xor" };
 
-export default async function Onboarding() {
+export default async function Onboarding({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+  const next = safeNext((await searchParams).next);
   const supabase = await createClient();
   const {
     data: { user },
@@ -13,11 +14,10 @@ export default async function Onboarding() {
   const { data: profile } = await supabase.from("profiles").select("username").eq("id", user.id).single();
 
   return (
-    <AuthShell mood="party">
-      <h1 className="text-3xl font-bold sm:text-4xl">{profile?.username ? "Change your username" : "What should we call you?"}</h1>
-      <p className="mt-1 text-ink-soft">This is the name your friends see on leaderboards.</p>
-      <UsernameForm current={profile?.username ?? ""} />
+    <AuthShell scene="door" title="One last step.">
+      <h1 className="text-3xl">{profile?.username ? "Change your username" : "Pick a username"}</h1>
+      <p className="mt-1.5 text-ink-soft">Your classmates see this name in rankings and member lists.</p>
+      <UsernameForm current={profile?.username ?? ""} next={next} />
     </AuthShell>
   );
 }
-

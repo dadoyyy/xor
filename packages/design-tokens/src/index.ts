@@ -1,18 +1,18 @@
 export const colors = {
-  lilac: "#f7f3ff",
-  ink: "#2b2545",
-  inkSoft: "#6e6790",
-  grape: "#7c3aed",
-  grapeDeep: "#5b21b6",
-  grapeTint: "#ede4ff",
+  lilac: "#e9e1ff",
+  ink: "#2b1b5a",
+  inkSoft: "#5b5480",
+  grape: "#6d3be8",
+  grapeDeep: "#5223bd",
+  grapeTint: "#efe9ff",
   sun: "#ffcc33",
-  sunDeep: "#e0a800",
-  sunTint: "#fff5d1",
-  coral: "#e5484d",
-  coralTint: "#ffe5e7",
-  mint: "#16a34a",
-  mintTint: "#dcfce7",
-  line: "#e6def8",
+  sunDeep: "#6b4a00",
+  sunTint: "#fff1c2",
+  coral: "#c8402a",
+  coralTint: "#fde8e3",
+  mint: "#23704a",
+  mintTint: "#dff1e6",
+  line: "#e4d9ff",
   white: "#ffffff",
 } as const;
 
@@ -32,13 +32,13 @@ export const radii = {
   md: 8,
   lg: 12,
   xl: 16,
-  card: 22,
+  card: 20,
   full: 9999,
 } as const;
 
 export const typography = {
-  fontSans: '"Nunito Variable", ui-rounded, system-ui, sans-serif',
-  fontDisplay: '"Fredoka Variable", "Nunito Variable", ui-rounded, system-ui, sans-serif',
+  fontSans: '"Onest Variable", "Segoe UI", system-ui, sans-serif',
+  fontDisplay: '"Gabarito Variable", "Segoe UI", system-ui, sans-serif',
 } as const;
 
 export type ColorToken = keyof typeof colors;

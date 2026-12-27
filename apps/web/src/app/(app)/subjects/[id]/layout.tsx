@@ -1,59 +1,30 @@
 import { requireSubject } from "@/services/authService";
 import { RoomShell } from "@/features/rooms";
-import SubjectTabPrefetcher from "@/features/rooms/components/SubjectTabPrefetcher";
-import type { MemberSummary } from "@/features/rooms/components/RoomChrome";
 
-export default async function RoomLayout({
-  children,
-  params,
-}: {
-  children: React.ReactNode;
-  params: Promise<{ id: string }>;
-}) {
+export default async function SubjectLayout({ children, params }: { children: React.ReactNode; params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { supabase, room, profile, isOwner, canEdit } = await requireSubject(id);
+  const { supabase, room, libraryEntry, role, isOwner, canEdit } = await requireSubject(id);
 
-  // Fetch members and share key in parallel
-  const [memberRes, shareKeyRes] = await Promise.all([
-    supabase
-      .from("library_entries")
-      .select("user_id, profiles(username)")
-      .eq("subject_id", id)
-      .limit(6),
-    canEdit || isOwner
-      ? supabase.rpc("get_subject_share_key", { p_subject: id })
-      : Promise.resolve({ data: null, error: null }),
+  const [members, key] = await Promise.all([
+    supabase.from("library_entries").select("profiles(username)", { count: "exact" }).eq("subject_id", id).order("added_at", { ascending: true }).limit(4),
+    canEdit ? supabase.rpc("get_subject_share_key", { p_subject: id }) : null,
   ]);
+  if (members.error) throw new Error(`Failed to load members: ${members.error.message}`);
+  if (key?.error) throw new Error(`Failed to load the share key: ${key.error.message}`);
 
-  if (memberRes.error) {
-    throw new Error(`Failed to load subject members: ${memberRes.error.message}`);
-  }
-  if (shareKeyRes.error) {
-    throw new Error(`Failed to load subject share key: ${shareKeyRes.error.message}`);
-  }
-
-  let members: MemberSummary[] = [];
-  if (memberRes.data && memberRes.data.length > 0) {
-    members = memberRes.data.map((m: any) => ({
-      userId: m.user_id,
-      username: m.profiles?.username || "user",
-    }));
-  }
-
-  const shareKey = (shareKeyRes.data as string | null) ?? null;
-
+  const names = ((members.data ?? []) as unknown as { profiles: { username: string | null } | null }[]).map((m) => m.profiles?.username ?? "student");
   return (
     <RoomShell
       roomId={room.id}
       name={room.name}
       description={room.description}
+      cover={libraryEntry?.cover ?? room.cover ?? null}
+      role={role}
       isOwner={isOwner}
-      canEdit={canEdit}
-      username={profile.username}
-      members={members}
-      shareKey={shareKey}
+      members={names}
+      memberCount={members.count ?? names.length}
+      shareKey={(key?.data as string | null) ?? null}
     >
-      <SubjectTabPrefetcher subjectId={room.id} />
       {children}
     </RoomShell>
   );

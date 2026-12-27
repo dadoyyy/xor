@@ -161,7 +161,7 @@ export default function Mascot({
 
   if (!withBackdrop) {
     return (
-      <span className={`inline-flex shrink-0 select-none items-center justify-center ${className}`}>
+      <span className={`inline-flex shrink-0 items-center justify-center ${className}`}>
         {imageNode}
       </span>
     );
@@ -171,7 +171,7 @@ export default function Mascot({
     <div
       data-mascot-backdrop="true"
       aria-hidden="true"
-      className={`inline-flex shrink-0 select-none items-center justify-center aspect-square shadow-none border-none transition-colors duration-150 ${shapeClass} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center aspect-square border-none transition-colors duration-150 ${shapeClass} ${className}`}
       style={{
         width: `${backdropSize}px`,
         height: `${backdropSize}px`,
@@ -204,7 +204,7 @@ export function Logo({
         priority={priority}
         unoptimized
         draggable={false}
-        className="inline-block shrink-0 select-none object-contain motion-reduce:animate-none"
+        className="inline-block shrink-0 object-contain motion-reduce:animate-none"
       />
     );
   }
@@ -220,26 +220,26 @@ export function Logo({
         priority={priority}
         unoptimized
         draggable={false}
-        className="inline-block shrink-0 select-none rounded-xl object-contain motion-reduce:animate-none"
+        className="inline-block shrink-0 rounded-xl object-contain motion-reduce:animate-none"
       />
     );
   }
 
-  const meta = CORGI_ASSETS["logo-main"];
+  const meta = CORGI_ASSETS["logo-icon"];
   return (
     <span className="inline-flex items-center gap-2.5">
       <Image
         src={meta.src}
         alt={meta.alt}
-        width={Math.round(size * 1.15)}
+        width={size}
         height={size}
-        sizes={`${Math.round(size * 1.15)}px`}
+        sizes={`${size}px`}
         priority={priority}
         unoptimized
         draggable={false}
-        className="inline-block shrink-0 select-none object-contain motion-reduce:animate-none"
+        className="inline-block shrink-0 object-contain motion-reduce:animate-none"
       />
-      <span className="font-display text-2xl font-bold leading-none tracking-tight text-ink">
+      <span className="text-2xl font-extrabold leading-none tracking-tight">
         xor
       </span>
     </span>

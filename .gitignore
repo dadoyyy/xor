@@ -14,3 +14,9 @@ tests/visual/mobile/
 scratch/
 supabase/.temp/
 
+
+# scripts/local/dev.mjs --start
+.next-local/
+
+# scripts/local/dev.mjs: saved local accounts, subjects and files
+.local-data/

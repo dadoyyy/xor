@@ -1,10 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { Check, LogOut, MoreHorizontal, Palette, Pencil, Trash2 } from "lucide-react";
+import { LogOut, MoreHorizontal, Palette, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { useFeedback } from "@/components/ui/Feedback";
-import { deleteRoomById, leaveRoomById } from "../services/roomService";
+import { deleteRoomById, leaveRoomById, setSubjectPinned } from "../services/roomService";
 import type { RoomSummary } from "../types";
 import EditSubjectModal from "@/features/subjects/components/EditSubjectModal";
 
@@ -14,11 +13,15 @@ export default function RoomCardMenu({
   meId,
   coversEnabled,
   className = "relative",
+  pinned = false,
+  onPin,
 }: {
   room: RoomSummary;
   meId: string;
   coversEnabled: boolean;
   className?: string;
+  pinned?: boolean;
+  onPin?: (pinned: boolean) => void;
 }) {
   const router = useRouter();
   const { confirm, toast } = useFeedback();
@@ -43,18 +46,18 @@ export default function RoomCardMenu({
     setOpen(false);
     const ok = await confirm({
       title: `Delete "${room.name}"?`,
-      body: "This deletes the room, its files, quizzes and leaderboards for everyone. It can't be undone.",
-      confirmLabel: "Delete room",
+      body: "This deletes its files, flashcards, quizzes and leaderboard for everyone. It can't be undone.",
+      confirmLabel: "Delete subject",
       danger: true,
       typeToConfirm: room.name,
     });
     if (!ok) return;
     try {
       await deleteRoomById(room.id);
-      toast({ title: "Room deleted" });
+      toast({ title: "Subject deleted" });
       router.refresh();
     } catch (err) {
-      toast({ kind: "error", title: "Couldn't delete the room", body: err instanceof Error ? err.message : undefined });
+      toast({ kind: "error", title: "Couldn't delete the subject", body: err instanceof Error ? err.message : undefined });
     }
   }
 
@@ -62,73 +65,67 @@ export default function RoomCardMenu({
     setOpen(false);
     const ok = await confirm({
       title: `Leave "${room.name}"?`,
-      body: "You'll need the secret key to come back. Your scores stay on the leaderboard.",
-      confirmLabel: "Leave room",
+      body: "You'll need the key to come back. Your scores stay on the leaderboard.",
+      confirmLabel: "Leave subject",
       danger: true,
     });
     if (!ok) return;
     try {
       await leaveRoomById(room.id, meId);
-      toast({ title: "You left the room" });
+      toast({ title: "You left the subject" });
       router.refresh();
     } catch (err) {
-      toast({ kind: "error", title: "Couldn't leave the room", body: err instanceof Error ? err.message : undefined });
+      toast({ kind: "error", title: "Couldn't leave the subject", body: err instanceof Error ? err.message : undefined });
     }
   }
 
-  const item = "flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-left text-sm font-semibold";
+  async function togglePin() {
+    setOpen(false);
+    onPin?.(!pinned);
+    try {
+      await setSubjectPinned(room.id, !pinned);
+      router.refresh();
+    } catch (err) {
+      onPin?.(pinned);
+      toast({ kind: "error", title: pinned ? "Couldn't unpin the subject" : "Couldn't pin the subject", body: err instanceof Error ? err.message : undefined });
+    }
+  }
 
   return (
     <div ref={ref} className={className} style={{ zIndex: open ? 30 : 5 }}>
       <button
         type="button"
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setOpen((o) => !o);
-        }}
+        onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Options for ${room.name}`}
-        className="grid size-8 place-items-center rounded-full border border-line bg-white/90 text-ink shadow-xs transition-colors hover:bg-white"
+        className="icon-btn !size-9 !min-h-9 !min-w-9 bg-surface text-ink hover:!bg-primary-tint"
       >
-        <MoreHorizontal size={18} />
+        <MoreHorizontal size={20} />
       </button>
 
       {open && (
-        <div role="menu" className="card dropdown-box menu-in absolute right-0 mt-2 w-48 p-1.5 shadow-lg bg-paper" style={{ zIndex: 6 }}>
+        <div role="menu" className="floating menu menu-in absolute right-0 mt-1.5">
+          <button role="menuitem" className="menu-item" onClick={togglePin}>
+            {pinned ? <PinOff size={18} /> : <Pin size={18} />} {pinned ? "Unpin" : "Pin to the top"}
+          </button>
           <button
             role="menuitem"
-            className={`${item} hover:bg-lilac`}
+            className="menu-item"
             onClick={() => {
               setOpen(false);
               setEditing(true);
             }}
           >
-            {isOwner ? <Pencil size={16} /> : <Palette size={16} />} {isOwner ? "Edit subject" : "Change design"}
+            {isOwner ? <Pencil size={18} /> : <Palette size={18} />} {isOwner ? "Edit subject" : "Change cover"}
           </button>
-          {isOwner ? (
-            <button role="menuitem" className={`${item} text-coral hover:bg-coral-tint`} onClick={del}>
-              <Trash2 size={16} /> Delete subject
-            </button>
-          ) : (
-            <button role="menuitem" className={`${item} text-coral hover:bg-coral-tint`} onClick={leave}>
-              <LogOut size={16} /> Leave subject
-            </button>
-          )}
+          <button role="menuitem" className="menu-item menu-item-danger" onClick={isOwner ? del : leave}>
+            {isOwner ? <Trash2 size={18} /> : <LogOut size={18} />} {isOwner ? "Delete subject" : "Leave subject"}
+          </button>
         </div>
       )}
 
-      {editing &&
-        createPortal(
-          <EditSubjectModal
-            room={room}
-            coversEnabled={coversEnabled}
-            onClose={() => setEditing(false)}
-          />,
-          document.body
-        )}
+      {editing && <EditSubjectModal room={room} coversEnabled={coversEnabled} onClose={() => setEditing(false)} />}
     </div>
   );
 }
-

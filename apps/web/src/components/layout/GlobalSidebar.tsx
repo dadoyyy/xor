@@ -1,244 +1,116 @@
 "use client";
-
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import {
-  BookMarked,
-  Calendar,
-  Home,
-  TrendingUp,
-} from "lucide-react";
+import { BooksIcon, CalendarDotsIcon, ChartBarIcon, HouseIcon } from "@phosphor-icons/react";
+import { noteCopy } from "@/lib/copyAge";
 import { CORGI_ASSETS } from "@/lib/mascot/assets";
-import type { StreakData } from "./StreakBadge";
 
-export default function GlobalSidebar({
-  username = "Student",
-  streak,
-}: {
-  username?: string;
-  streak?: StreakData | null;
-}) {
+const ITEMS = [
+  { label: "Home", href: "/home", icon: HouseIcon },
+  { label: "Subjects", href: "/subjects", icon: BooksIcon },
+  { label: "Calendar", href: "/calendar", icon: CalendarDotsIcon },
+  { label: "Progress", href: "/progress", icon: ChartBarIcon },
+];
+
+export default function GlobalSidebar() {
   const pathname = usePathname();
-  const [optimisticPath, setOptimisticPath] = useState<string | null>(null);
-  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
-
-  // Mount effect verification logging - ensures persistent layout doesn't remount
+  // Highlight the pressed item at once, before the page has loaded.
+  const [pressed, setPressed] = useState<string | null>(null);
+  const [typing, setTyping] = useState(false);
+  // Every tab is fetched ahead, shortly after arriving or as soon as one is pointed at.
+  const [warm, setWarm] = useState<string[]>([]);
+  const warmUp = (href: string) => {
+    setWarm((w) => (w.includes(href) ? w : [...w, href]));
+    if (href !== pathname) noteCopy(href);
+  };
   useEffect(() => {
-    console.log("[xor:shell] GlobalSidebar mounted");
-    return () => console.log("[xor:shell] GlobalSidebar UNMOUNTED");
-  }, []);
-
-  // Sync optimistic path when real pathname finishes updating
-  useEffect(() => {
-    setOptimisticPath(null);
+    setPressed(null);
     document.title = "xor";
   }, [pathname]);
-
-  // Mobile keyboard detection: hide floating bottom bar when typing in inputs/textareas
   useEffect(() => {
-    const handleFocusIn = (e: FocusEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable)
-      ) {
-        setIsKeyboardOpen(true);
-      }
-    };
+    if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
+    const timer = setTimeout(() => {
+      ITEMS.forEach((i) => noteCopy(i.href));
+      setWarm(ITEMS.map((i) => i.href));
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, []);
 
-    const handleFocusOut = () => {
-      setIsKeyboardOpen(false);
-    };
-
-    window.addEventListener("focusin", handleFocusIn);
-    window.addEventListener("focusout", handleFocusOut);
+  useEffect(() => {
+    const on = (e: FocusEvent) => setTyping((e.target as HTMLElement | null)?.matches?.("input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable=true]") ?? false);
+    const off = () => setTyping(false);
+    window.addEventListener("focusin", on);
+    window.addEventListener("focusout", off);
     return () => {
-      window.removeEventListener("focusin", handleFocusIn);
-      window.removeEventListener("focusout", handleFocusOut);
+      window.removeEventListener("focusin", on);
+      window.removeEventListener("focusout", off);
     };
   }, []);
 
-  const activePath = optimisticPath ?? pathname;
-  const isHome = activePath === "/home";
-  const isSubjects = activePath.startsWith("/subjects") || activePath.startsWith("/rooms");
-  const isCalendar = activePath.startsWith("/calendar");
-  const isProgress = activePath.startsWith("/progress");
+  const path = pressed ?? pathname;
+  const active = ITEMS.findIndex((i) => path === i.href || path.startsWith(`${i.href}/`));
 
-  const navItems = [
-    {
-      label: "Home",
-      href: "/home",
-      icon: Home,
-      isActive: isHome,
-    },
-    {
-      label: "Subjects",
-      href: "/subjects",
-      icon: BookMarked,
-      isActive: isSubjects,
-    },
-    {
-      label: "Calendar",
-      href: "/calendar",
-      icon: Calendar,
-      isActive: isCalendar,
-    },
-    {
-      label: "Progress",
-      href: "/progress",
-      icon: TrendingUp,
-      isActive: isProgress,
-    },
-  ];
-
-  const activeIndex = navItems.findIndex((item) => item.isActive);
+  // While answering a quiz, phones show Back and Next where the tab bar was.
+  const hidden = typing || /\/quizzes\/[^/]+\/take\//.test(pathname);
 
   return (
     <>
-      {/* 1. Desktop & Tablet: Floating Pill-Shaped Capsule Sidebar (>= 768px) */}
-      <aside
-        data-sidebar="true"
-        aria-label="App Sidebar"
-        className="hidden md:flex flex-col items-center w-[84px] shrink-0 py-2 sm:py-3 select-none z-20"
-      >
-        {/* Top Brand Logo - OUTSIDE the capsule */}
-        <div className="flex flex-col items-center shrink-0 pt-1">
-          <Link
-            href="/home"
-            className="flex flex-col items-center group transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--shell-accent)] rounded-full"
-            aria-label="xor home"
-          >
-            <div className="relative size-10 shrink-0">
-              <Image
-                src={CORGI_ASSETS["logo-icon"].src}
-                alt="xor logo"
-                width={40}
-                height={40}
-                className="object-contain"
-                priority
-                unoptimized
-              />
-            </div>
-            <span className="font-display text-sm font-bold tracking-tight text-[var(--shell-fg)] mt-0.5">
-              xor
-            </span>
-          </Link>
-        </div>
-
-        {/* Floating Capsule Container: Centered vertically in sidebar space below logo */}
-        <div className="my-auto flex flex-col items-center">
-          <nav
-            aria-label="Main"
-            className="relative nav-capsule nav-capsule-desktop w-[80px] px-2 py-3 flex flex-col items-center gap-2 select-none overflow-hidden"
-          >
-            {/* Smooth animated sliding circle indicator */}
-            <div
-              data-indicator="desktop"
-              className="pointer-events-none absolute rounded-full bg-[var(--nav-active-bg)] z-0 shadow-sm"
-              style={{
-                width: "var(--nav-indicator-size, 64px)",
-                height: "var(--nav-indicator-size, 64px)",
-                top: "var(--nav-indicator-top, 12px)",
-                left: "var(--nav-indicator-left, 8px)",
-                transform:
-                  activeIndex >= 0
-                    ? `translateY(calc(${activeIndex} * var(--nav-indicator-step, 72px)))`
-                    : "translateY(0px)",
-                opacity: activeIndex >= 0 ? 1 : 0,
-                transition:
-                  "transform 0.32s cubic-bezier(0.34, 1.45, 0.64, 1), opacity 0.2s ease",
-              }}
-              aria-hidden="true"
-            />
-
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  prefetch={true}
-                  onClick={() => setOptimisticPath(item.href)}
-                  aria-current={item.isActive ? "page" : undefined}
-                  className={`size-[64px] nav-item-desktop rounded-full flex flex-col items-center justify-center gap-[3px] select-none active:scale-[0.97] cursor-pointer relative z-10 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nav-active-bg)] focus-visible:ring-offset-2 ${
-                    item.isActive
-                      ? "text-white"
-                      : "bg-transparent text-[var(--nav-inactive)] hover:bg-[#EFE9FF]/60 hover:text-[#5A2BC4]"
-                  }`}
-                >
-                  <Icon
-                    size={21}
-                    className={`shrink-0 transition-colors duration-200 ${
-                      item.isActive
-                        ? "text-white stroke-[2.2]"
-                        : "fill-none text-[var(--nav-inactive)] stroke-[1.75]"
-                    }`}
-                  />
-                  <span
-                    className={`text-[10.5px] leading-[1.1] text-center whitespace-nowrap tracking-normal transition-colors duration-200 ${
-                      item.isActive
-                        ? "font-bold text-white"
-                        : "font-semibold text-[var(--nav-inactive)] group-hover:text-[#5A2BC4]"
-                    }`}
-                  >
-                    {item.label}
-                  </span>
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
+      {/* A violet panel in the style of the Home banner: one flat colour and one flat circle.
+          Below 1280px it is slim, with the label under the icon. */}
+      <aside className="nav-panel relative hidden w-[92px] shrink-0 flex-col overflow-clip rounded-sheet bg-primary px-2.5 py-5 text-white md:my-3 md:ml-3 md:mr-3 md:flex lg:my-4 lg:ml-4 lg:mr-4 xl:w-[224px] xl:px-4 xl:py-6 [@media(max-height:480px)]:py-3" style={{ viewTransitionName: "app-sidebar" }}>
+        <span aria-hidden className="absolute -bottom-24 left-1/2 size-48 -translate-x-1/2 rounded-full bg-[#8155ef] xl:-bottom-36 xl:left-auto xl:-right-20 xl:size-80 xl:translate-x-0 [@media(max-height:560px)]:hidden" />
+        <Link href="/home" aria-label="xor home" className="relative flex min-h-12 items-center justify-center gap-3 rounded-full xl:justify-start xl:pl-2">
+          <Image src={CORGI_ASSETS["logo-icon"].src} alt="" width={48} height={48} priority unoptimized className="app-logo size-12 rounded-[23%] ring-2 ring-white" />
+          <span className="hidden font-display text-[1.875rem] font-bold leading-none tracking-tight xl:block">xor</span>
+        </Link>
+        <nav aria-label="Main" className="relative mt-8 grid gap-[var(--nav-gap)] [--nav-gap:8px] [@media(max-height:480px)]:mt-3 [@media(max-height:480px)]:[--nav-gap:2px]">
+          {/* One white pill slides to the page you are on. */}
+          <span
+            data-indicator="desktop"
+            aria-hidden
+            className="absolute inset-x-0 top-0 h-[64px] rounded-[22px] bg-surface transition-[transform,opacity] duration-300 ease-[var(--ease-spring)] xl:h-[52px] xl:rounded-full"
+            style={{ transform: `translateY(calc(${Math.max(active, 0)} * (100% + var(--nav-gap))))`, opacity: active < 0 ? 0 : 1 }}
+          />
+          {ITEMS.map(({ label, href, icon: Icon }, i) => (
+            <Link
+              key={href}
+              href={href}
+              prefetch={warm.includes(href) ? true : null}
+              onPointerEnter={() => warmUp(href)}
+              onFocus={() => warmUp(href)}
+              onClick={() => setPressed(href)}
+              aria-current={i === active ? "page" : undefined}
+              className={`relative flex h-[64px] flex-col items-center justify-center gap-1.5 rounded-[22px] font-display text-[0.8125rem] font-semibold leading-none transition-colors duration-200 xl:h-[52px] xl:flex-row xl:justify-start xl:gap-3.5 xl:rounded-full xl:px-5 xl:text-[1.0625rem] ${i === active ? "text-primary-deep" : "text-[#ece4ff] hover:bg-white/15 hover:text-white"}`}
+            >
+              <Icon size={24} weight="fill" className="shrink-0" />
+              {label}
+            </Link>
+          ))}
+        </nav>
       </aside>
 
-      {/* 2. Phone (< 768px): Floating Bottom Bar Horizontal Capsule */}
       <nav
         aria-label="Main"
-        className={`md:hidden fixed z-40 inset-x-3 max-w-md mx-auto h-[60px] nav-capsule px-2 py-1.5 flex items-center justify-between gap-1.5 transition-all duration-150 ${
-          isKeyboardOpen ? "translate-y-28 opacity-0 pointer-events-none" : "translate-y-0 opacity-100"
-        }`}
-        style={{
-          bottom: "calc(12px + env(safe-area-inset-bottom, 0px))",
-        }}
+        inert={hidden}
+        className={`nav-capsule fixed inset-x-3 z-40 mx-auto grid h-[64px] max-w-md grid-cols-4 gap-1 p-1.5 transition duration-200 md:hidden ${hidden ? "pointer-events-none translate-y-28 opacity-0" : ""}`}
+        style={{ bottom: "calc(10px + env(safe-area-inset-bottom, 0px))", viewTransitionName: "app-tabbar", boxShadow: "var(--shadow-float)" }}
       >
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              prefetch={true}
-              onClick={() => setOptimisticPath(item.href)}
-              aria-current={item.isActive ? "page" : undefined}
-              className={`flex-1 min-h-[44px] h-12 nav-item-mobile rounded-[18px] flex flex-col items-center justify-center gap-[2px] active:scale-[0.97] select-none text-center cursor-pointer transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nav-active-bg)] focus-visible:ring-offset-2 ${
-                item.isActive
-                  ? "bg-[var(--nav-active-bg)] text-white shadow-sm"
-                  : "bg-transparent text-[var(--nav-inactive)] hover:bg-[#EFE9FF]/60 hover:text-[#5A2BC4]"
-              }`}
-            >
-              <Icon
-                size={20}
-                className={`shrink-0 transition-colors duration-200 ${
-                  item.isActive
-                    ? "text-white stroke-[2.2]"
-                    : "fill-none text-[var(--nav-inactive)] stroke-[1.75]"
-                }`}
-              />
-              <span
-                className={`text-[11px] leading-[1.1] text-center whitespace-nowrap tracking-normal transition-colors duration-200 ${
-                  item.isActive
-                    ? "font-bold text-white"
-                    : "font-semibold text-[var(--nav-inactive)]"
-                }`}
-              >
-                {item.label}
-              </span>
-            </Link>
-          );
-        })}
+        {ITEMS.map(({ label, href, icon: Icon }, i) => (
+          <Link
+            key={href}
+            href={href}
+            prefetch={warm.includes(href) ? true : null}
+            onPointerDown={() => warmUp(href)}
+            onClick={() => setPressed(href)}
+            aria-current={i === active ? "page" : undefined}
+            className={`nav-item-mobile flex flex-col items-center justify-center gap-1 rounded-[20px] text-xs font-semibold leading-none transition-colors duration-200 ${i === active ? "bg-[var(--nav-active-bg)] text-white" : "text-[var(--nav-inactive)]"}`}
+          >
+            <Icon size={24} weight="fill" />
+            {label}
+          </Link>
+        ))}
       </nav>
     </>
   );

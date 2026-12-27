@@ -11,9 +11,13 @@
   },
   "dependencies": {
     "@fontsource-variable/fredoka": "^5.3.0",
+    "@fontsource-variable/gabarito": "^6.0.0",
     "@fontsource-variable/nunito": "^5.3.0",
+    "@fontsource-variable/onest": "^6.0.0",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
+    "@fontsource-variable/schibsted-grotesk": "^6.0.0",
     "@google/genai": "^2.32.0",
+    "@phosphor-icons/react": "^2.1.10",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.0",
     "@xor/api-client": "0.1.0",

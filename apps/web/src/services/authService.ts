@@ -67,6 +67,7 @@ export const requireSubject = cache(async function requireSubject(subjectId: str
       .maybeSingle(),
   ]);
 
+  if (subErr?.code === "22P02") redirect("/subjects?missing=1"); // a mistyped link
   if (subErr) {
     throw new Error(`[FATAL] Failed to load subject: ${subErr.message} (code ${subErr.code})`);
   }
@@ -138,6 +139,7 @@ export async function apiSubjectMember(subjectId: string, options?: ApiSubjectMe
       .maybeSingle(),
   ]);
 
+  if (subErr?.code === "22P02") redirect("/subjects?missing=1"); // a mistyped link
   if (subErr) {
     throw new HttpError(500, `Database error loading subject: ${subErr.message}`);
   }

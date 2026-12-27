@@ -1,5 +1,4 @@
 "use client";
-import { Sparkles } from "lucide-react";
 
 const MAX = 600;
 const EXAMPLES = ["Leave out the Tools section", "Only cover chapters 2 and 3", "Focus on definitions and key terms"];
@@ -13,33 +12,12 @@ export default function InstructionsField({ value, onChange }: { value: string; 
 
   return (
     <div>
-      <label className="label flex items-center gap-1.5" htmlFor="instructions">
-        <Sparkles size={16} className="text-grape" /> Instructions for the AI <span className="font-semibold text-ink-soft">(optional)</span>
-      </label>
-      <textarea
-        id="instructions"
-        className="input min-h-28 leading-relaxed"
-        maxLength={MAX}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="Tell the AI what to include or leave out, e.g. “Skip the Tools part and the history intro. Make the questions about real-life cases.”"
-        aria-describedby="instructions-help"
-      />
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        {EXAMPLES.map((ex) => (
-          <button key={ex} type="button" className="chip hover:bg-lilac" onClick={() => add(ex)}>
-            + {ex}
-          </button>
-        ))}
-        <span className="ml-auto text-xs font-semibold text-ink-soft">
-          {value.length}/{MAX}
-        </span>
+      <label className="label" htmlFor="instructions">What to include or skip <span className="font-medium text-ink-soft">(optional)</span></label>
+      <textarea id="instructions" className="input min-h-28" maxLength={MAX} value={value} onChange={(e) => onChange(e.target.value)} placeholder="Skip the history intro. Use real-life cases." aria-describedby="instructions-help" />
+      <div className="mt-2 flex flex-wrap gap-2">
+        {EXAMPLES.map((ex) => <button key={ex} type="button" className="btn btn-soft btn-sm" onClick={() => add(ex)}>{ex}</button>)}
       </div>
-      <p id="instructions-help" className="mt-2 text-xs text-ink-soft">
-        The AI checks your PDF&apos;s content first and only uses the parts you allow. You can also ask for a style, like
-        harder wording or a different language.
-      </p>
+      <p id="instructions-help" className="hint mt-2">Your files are checked first, and only the parts you allow are used. {value.length > MAX - 100 && `${MAX - value.length} characters left.`}</p>
     </div>
   );
 }
-

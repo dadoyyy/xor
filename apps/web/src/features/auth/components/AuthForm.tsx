@@ -1,10 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, Check, Copy, ExternalLink, TriangleAlert } from "lucide-react";
-import Mascot from "@/components/ui/Mascot";
-import CorgiLoader from "@/components/mascot/CorgiLoader";
-import type { SignupCorgiState } from "@/lib/mascot/signup";
+import { ArrowSquareOutIcon, CaretLeftIcon, CheckCircleIcon, CheckIcon, CopyIcon, EnvelopeSimpleIcon } from "@phosphor-icons/react";
 import { useNav } from "@/hooks/useNav";
 import {
   requestPasswordReset,
@@ -13,8 +10,9 @@ import {
   signUpWithEmail,
 } from "../services/authClientService";
 import type { AuthMode, InApp } from "../types";
-import { detectInApp, openInBrowserHref } from "../utils";
+import { detectInApp, emailAuthError, openInBrowserHref, safeNext } from "../utils";
 import AuthShell from "./AuthShell";
+import PasswordField from "./PasswordField";
 
 function GoogleIcon() {
   return (
@@ -42,15 +40,14 @@ function GoogleIcon() {
 export default function AuthForm({ mode: initialMode }: { mode: AuthMode }) {
   const { go, pending } = useNav();
   const params = useSearchParams();
-  const next = params.get("next") || "/home";
+  const next = safeNext(params.get("next"));
   const [activeMode, setActiveMode] = useState<AuthMode>(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [focusedField, setFocusedField] = useState<"email" | "password" | null>(null);
-  const [succeeded, setSucceeded] = useState(false);
   const [working, setBusy] = useState(false);
   const busy = working || pending;
   const [error, setError] = useState<string | null>(params.get("error"));
+  const [badField, setBadField] = useState<"email" | "password" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [inApp, setInApp] = useState<InApp>(null);
   const [showOpenOut, setShowOpenOut] = useState(false);
@@ -66,23 +63,11 @@ export default function AuthForm({ mode: initialMode }: { mode: AuthMode }) {
     if (found && params.get("error")) setShowOpenOut(true);
   }, [params]);
 
-  const corgiState: SignupCorgiState = busy
-    ? "loading"
-    : succeeded || notice
-      ? "success"
-      : error
-        ? "error"
-        : focusedField === "password"
-          ? "password"
-          : focusedField === "email"
-            ? "typing"
-            : "welcome";
-
   function switchTab(target: AuthMode) {
     setActiveMode(target);
     setError(null);
+    setBadField(null);
     setNotice(null);
-    setSucceeded(false);
     if (typeof window !== "undefined") {
       const search = window.location.search;
       const path = target === "login" ? "/login" : target === "signup" ? "/signup" : "/forgot";
@@ -92,7 +77,7 @@ export default function AuthForm({ mode: initialMode }: { mode: AuthMode }) {
 
   async function copyLink() {
     try {
-      await navigator.clipboard.writeText(location.origin + location.pathname);
+      await navigator.clipboard.writeText(location.href);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {}
@@ -109,287 +94,141 @@ export default function AuthForm({ mode: initialMode }: { mode: AuthMode }) {
     setBusy(true);
     setError(null);
     try {
+      sessionStorage.setItem("xor-arrive", "1"); // Google comes back as a fresh page load; layout.tsx reads this
       await signInWithGoogleOAuth(callback(next));
     } catch (err) {
+      sessionStorage.removeItem("xor-arrive");
       setError(err instanceof Error ? err.message : "Something went wrong.");
       setBusy(false);
     }
+  }
+
+  /** Say what is wrong next to the field, and put the cursor in it. */
+  function wrong(field: "email" | "password", message: string) {
+    setNotice(null);
+    setError(message);
+    setBadField(field);
+    document.getElementById(field)?.focus();
   }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!email.trim() || !email.includes("@")) {
-      setError("Please enter a valid email address.");
+      wrong("email", "Enter a full email address, like you@school.edu.");
       return;
     }
     if (activeMode !== "forgot" && password.length < 8) {
-      setError("Password must be at least 8 characters.");
+      wrong("password", activeMode === "login" ? "Passwords have at least 8 characters. Check yours." : "Use at least 8 characters.");
       return;
     }
 
     setBusy(true);
     setError(null);
+    setBadField(null);
     setNotice(null);
-    setSucceeded(false);
     try {
       if (activeMode === "login") {
         await signInWithEmail(email, password);
-        setSucceeded(true);
-        go(next, { replace: true, refresh: true });
+        go(next, { replace: true, refresh: true, enterApp: true });
       } else if (activeMode === "signup") {
-        const data = await signUpWithEmail(email, password, callback("/onboarding"));
-        setSucceeded(true);
+        const data = await signUpWithEmail(email, password, callback(next));
         if (data.session) {
-          go("/onboarding", { replace: true, refresh: true });
+          go(`/onboarding?next=${encodeURIComponent(next)}`, { replace: true, refresh: true });
         } else {
-          setNotice("Check your email for a confirmation link, then come back here.");
+          setNotice("Check your email and open the link we sent. Then you can log in.");
         }
       } else {
         await requestPasswordReset(email, callback("/reset-password"));
-        setSucceeded(true);
         setNotice("If that email has an account, a reset link is on its way.");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      setError(emailAuthError(err instanceof Error ? err.message : "Something went wrong."));
     } finally {
       setBusy(false);
     }
   }
 
-  if (busy) {
-    return (
-      <div className="fade-in fixed inset-0 z-50 flex min-h-dvh w-full items-center justify-center bg-lilac px-4 py-12">
-        <CorgiLoader variant="default" size={140} />
-      </div>
-    );
-  }
+  const copy = {
+    login: { title: "Log in to xor", button: "Log in", busy: "Logging in", hello: "Welcome back. Pick up where you left off." },
+    signup: { title: "Create your account", button: "Create account", busy: "Creating account", hello: "Turn class files into quizzes for your whole group." },
+    forgot: { title: "Reset your password", button: "Send reset link", busy: "Sending", hello: "Let’s get you back in." },
+  }[activeMode];
+  const outHref = showOpenOut && inApp ? openInBrowserHref(location.href, inApp) : null;
+
+  const joining = next.startsWith("/join/") && activeMode !== "forgot";
 
   return (
-    <AuthShell corgiState={corgiState}>
-      <div data-surface="white" className="card p-6 sm:p-7">
-        {/* Segmented Pill Toggle Bar (switches ONLY the right tab) */}
-        {activeMode !== "forgot" ? (
-          <div
-            role="tablist"
-            aria-label="Authentication mode"
-            className="grid grid-cols-2 gap-1.5 rounded-full border border-[rgba(109,59,232,0.22)] bg-[#F5F1FD] p-1 select-none"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeMode === "login"}
-              onClick={() => switchTab("login")}
-              className={`rounded-full py-2 font-display text-sm font-bold transition-all cursor-pointer ${
-                activeMode === "login"
-                  ? "bg-[#6D3BE8] text-white shadow-none"
-                  : "text-[#5B5480] hover:text-[#2B1B5A] hover:bg-white/50"
-              }`}
-            >
-              Log in
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeMode === "signup"}
-              onClick={() => switchTab("signup")}
-              className={`rounded-full py-2 font-display text-sm font-bold transition-all cursor-pointer ${
-                activeMode === "signup"
-                  ? "bg-[#6D3BE8] text-white shadow-none"
-                  : "text-[#5B5480] hover:text-[#2B1B5A] hover:bg-white/50"
-              }`}
-            >
-              Create account
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => switchTab("login")}
-            className="btn btn-ghost btn-sm -ml-2 mb-1 rounded-full text-ink-soft hover:text-ink cursor-pointer"
-          >
-            <ArrowLeft size={16} /> Back to log in
-          </button>
-        )}
-
-        {/* Welcome Header + Reactive Standing Corgi inside Card */}
-        <div className="mt-4 flex items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display text-2xl font-bold text-ink">
-              {activeMode === "login"
-                ? "Welcome back!"
-                : activeMode === "signup"
-                  ? "Create your account"
-                  : "Reset your password"}
-            </h2>
-            <p className="mt-0.5 text-xs text-ink-soft sm:text-sm">
-              {activeMode === "login"
-                ? "Sign in to access your rooms, calendar, and streak."
-                : activeMode === "signup"
-                  ? "Free forever. You'll pick your study handle next."
-                  : "Enter your email and we'll send a password reset link."}
-            </p>
-          </div>
-          <div className="shrink-0">
-            <Mascot
-              mood={
-                activeMode === "login"
-                  ? "winking"
-                  : activeMode === "signup"
-                    ? "cheering"
-                    : "confused"
-              }
-              size="sm"
-              surface="white"
-            />
-          </div>
+    <AuthShell scene={activeMode === "signup" ? "door" : "den"} title={joining ? "Your group is already studying." : copy.hello}>
+      <h1 key={activeMode} className="auth-swap text-3xl md:text-[2rem]">{copy.title}</h1>
+      {activeMode === "forgot" ? (
+        <button type="button" className="link mt-2 inline-flex min-h-8 items-center gap-1" onClick={() => switchTab("login")}><CaretLeftIcon size={16} weight="bold" aria-hidden /> Back to log in</button>
+      ) : (
+        <div className="auth-tabs" role="group" aria-label="Log in or sign up" data-on={activeMode}>
+          <button type="button" aria-pressed={activeMode === "login"} onClick={() => switchTab("login")}>Log in</button>
+          <button type="button" aria-pressed={activeMode === "signup"} onClick={() => switchTab("signup")}>Sign up</button>
         </div>
+      )}
 
-        {/* OAuth + Divider */}
+      <form onSubmit={submit} noValidate className="auth-fields">
         {activeMode !== "forgot" && (
           <>
-            <button
-              type="button"
-              onClick={google}
-              disabled={busy}
-              className="btn btn-md mt-4 w-full flex items-center justify-center gap-2.5 rounded-full bg-white hover:bg-[#F3EEFC] text-[#2B1B5A] border border-[rgba(109,59,232,0.22)] shadow-none transition-all active:scale-[0.98] font-display text-sm font-bold cursor-pointer"
-            >
-              <GoogleIcon />
-              <span>Continue with Google</span>
-            </button>
-
-            {showOpenOut && inApp && (
-              <div
-                className="pop mt-3 rounded-2xl border-2 border-sun bg-sun-tint p-3.5"
-                role="alert"
-              >
-                <p className="flex items-start gap-2 font-display text-sm font-semibold">
-                  <TriangleAlert size={16} className="mt-0.5 shrink-0 text-sun-deep" />
-                  Google sign-in doesn&apos;t work inside {inApp.app}
-                </p>
-                <div className="mt-2.5 flex flex-wrap gap-2">
-                  {(() => {
-                    const href =
-                      typeof window !== "undefined"
-                        ? openInBrowserHref(location.origin + location.pathname, inApp)
-                        : null;
-                    return href ? (
-                      <a href={href} className="btn btn-primary btn-sm">
-                        <ExternalLink size={15} /> Open in{" "}
-                        {inApp.android ? "Chrome" : "Safari"}
-                      </a>
-                    ) : null;
-                  })()}
-                  <button type="button" onClick={copyLink} className="btn btn-sm">
-                    {copied ? <Check size={15} /> : <Copy size={15} />}{" "}
-                    {copied ? "Link copied" : "Copy link"}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="my-4 flex items-center gap-3 text-xs font-bold uppercase tracking-wider text-ink-soft">
-              <span className="h-0.5 flex-1 rounded bg-line" />
-              {activeMode === "login" ? "or sign in with email" : "or sign up with email"}
-              <span className="h-0.5 flex-1 rounded bg-line" />
-            </div>
+            <button type="button" onClick={google} disabled={busy} className="btn btn-secondary btn-lg auth-google"><GoogleIcon /> <span><span className="auth-long">Continue with </span>Google</span></button>
+            <div className="auth-or"><span /> or use your email <span /></div>
           </>
         )}
-
-        {/* Email & Password Form */}
-        <form
-          onSubmit={submit}
-          noValidate
-          className="grid gap-3.5"
-        >
-          <div>
-            <label className="label" htmlFor="email">
-              Email Address
-            </label>
+        <div>
+          <label className="label" htmlFor="email">Email</label>
+          <div className="auth-box">
+            <EnvelopeSimpleIcon size={20} weight="bold" aria-hidden />
             <input
               id="email"
               type="email"
-              required
-              placeholder="you@university.edu"
+              inputMode="email"
               autoComplete="email"
-              className="input"
+              className="input auth-input"
+              aria-invalid={badField === "email" || undefined}
+              aria-describedby={badField === "email" ? "email-error" : undefined}
               value={email}
-              onFocus={() => setFocusedField("email")}
-              onBlur={() => setFocusedField((prev) => (prev === "email" ? null : prev))}
               onChange={(e) => {
                 setEmail(e.target.value);
-                if (error) setError(null);
+                setError(null);
+                setBadField(null);
               }}
             />
+            {/^\S+@\S+\.\S{2,}$/.test(email) && <CheckCircleIcon size={22} weight="fill" aria-hidden className="auth-ok pop" />}
           </div>
-
-          {activeMode !== "forgot" && (
-            <div>
-              <label className="label" htmlFor="password">
-                Password
-              </label>
-              <input
-                id="password"
-                type="password"
-                required
-                minLength={8}
-                placeholder={
-                  activeMode === "signup"
-                    ? "At least 8 characters"
-                    : "Enter your password"
-                }
-                autoComplete={
-                  activeMode === "signup" ? "new-password" : "current-password"
-                }
-                className="input"
-                value={password}
-                onFocus={() => setFocusedField("password")}
-                onBlur={() => setFocusedField((prev) => (prev === "password" ? null : prev))}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (error) setError(null);
-                }}
-              />
-              {activeMode === "login" && (
-                <div className="mt-1.5 flex justify-end text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => switchTab("forgot")}
-                    className="cursor-pointer font-bold text-grape underline-offset-4 hover:underline"
-                  >
-                    Forgot password?
-                  </button>
-                </div>
-              )}
+          {badField === "email" && error && <p id="email-error" role="alert" className="field-error">{error}</p>}
+        </div>
+        {activeMode !== "forgot" && (
+          <PasswordField
+            key={activeMode}
+            id="password"
+            label="Password"
+            value={password}
+            isNew={activeMode === "signup"}
+            error={badField === "password" ? error : null}
+            aside={activeMode === "login" && <button type="button" className="link text-[0.9375rem]" onClick={() => switchTab("forgot")}>Forgot password?</button>}
+            onChange={(value) => {
+              setPassword(value);
+              setError(null);
+              setBadField(null);
+            }}
+          />
+        )}
+        {error && !badField && !(showOpenOut && inApp) && <p role="alert" className="notice notice-error">{error}</p>}
+        {notice && <p role="status" className="notice bg-mint-tint">{notice}</p>}
+        <button type="submit" disabled={busy} className="btn btn-primary btn-lg auth-go">{busy && <span className="spinner" aria-hidden />} {busy ? copy.busy : copy.button}</button>
+        {showOpenOut && inApp && (
+          <div className="notice pop block bg-sun-tint" role="alert">
+            <p className="font-bold">Google can&apos;t sign you in inside {inApp.app}</p>
+            <p className="mt-0.5">Open this page in your normal browser, or use your email above.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {outHref && <a href={outHref} className="btn btn-primary btn-sm"><ArrowSquareOutIcon size={16} weight="bold" /> Open in {inApp.android ? "Chrome" : "Safari"}</a>}
+              <button type="button" onClick={copyLink} className="btn btn-secondary btn-sm">{copied ? <CheckIcon size={16} weight="bold" /> : <CopyIcon size={16} weight="bold" />} {copied ? "Copied" : "Copy link"}</button>
             </div>
-          )}
-
-          {error && !(showOpenOut && inApp) && (
-            <p className="rounded-xl border-2 border-coral bg-coral-tint px-3 py-2 text-sm font-semibold">
-              {error}
-            </p>
-          )}
-          {notice && (
-            <p className="rounded-xl border-2 border-mint bg-mint-tint px-3 py-2 text-sm font-semibold">
-              {notice}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={busy}
-            className="btn btn-primary btn-md mt-1 w-full rounded-full shadow-none font-display font-bold text-sm sm:text-base h-11 cursor-pointer transition-all active:scale-[0.98]"
-          >
-            {busy && <span className="spinner" aria-hidden />}
-            {busy
-              ? "One sec…"
-              : activeMode === "login"
-                ? "Log in"
-                : activeMode === "signup"
-                  ? "Create account"
-                  : "Send reset link"}
-          </button>
-        </form>
-      </div>
+          </div>
+        )}
+      </form>
     </AuthShell>
   );
 }

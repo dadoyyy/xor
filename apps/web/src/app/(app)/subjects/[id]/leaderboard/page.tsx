@@ -27,7 +27,7 @@ export default async function RoomLeaderboard({ params }: { params: Promise<{ id
     userId: r.user_id,
     username: r.username,
     primary: `${fmt(Number(r.total_points))} pts`,
-    secondary: `${r.quizzes_taken} quiz${Number(r.quizzes_taken) === 1 ? "" : "zes"}${r.avg_percent != null ? ` · avg ${Math.round(Number(r.avg_percent))}%` : ""}`,
+    secondary: `${r.quizzes_taken} quiz${Number(r.quizzes_taken) === 1 ? "" : "zes"}${r.avg_percent != null ? `, average ${Math.round(Number(r.avg_percent))}%` : ""}`,
     rank: Number(r.rank),
   }));
   const anyScores = rows.some((r) => r.primary !== "0 pts");
@@ -42,20 +42,14 @@ export default async function RoomLeaderboard({ params }: { params: Promise<{ id
       : null;
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <MarkSeen roomId={id} section="leaderboard" />
       <section>
-        <h2 className="text-2xl font-semibold">Subject leaderboard</h2>
-        <p className="mb-2 mt-1 text-sm text-ink-soft">
-          Points from everyone&apos;s first attempt at each quiz. Taking more quizzes and scoring higher both move you up.
-          {room.leaderboard_epoch > 1 && ` Season ${room.leaderboard_epoch}.`}
-        </p>
-        <Leaderboard rows={anyScores ? rows : []} meId={user.id} empty="No scores yet. Take a quiz to get on the board!" />
+        <h2 className="text-xl">Group ranking {room.leaderboard_epoch > 1 && <span className="font-medium text-ink-soft">season {room.leaderboard_epoch}</span>}</h2>
+        <p className="mb-4 mt-1 max-w-[60ch] text-ink-soft">Points come from everyone&apos;s first try at each quiz.</p>
+        <Leaderboard rows={anyScores ? rows : []} meId={user.id} empty="No scores yet. Take a quiz to get on the board." podium />
       </section>
-      <aside>
-        <ResetVote roomId={id} meId={user.id} isOwner={isOwner} memberCount={memberCount ?? 1} poll={openPoll} />
-      </aside>
+      <ResetVote roomId={id} meId={user.id} isOwner={isOwner} memberCount={memberCount ?? 1} poll={openPoll} />
     </div>
   );
 }
-

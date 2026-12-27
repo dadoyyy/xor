@@ -97,7 +97,7 @@ export default function SwipeCard({
   return (
     <div
       ref={box}
-      className="relative select-none"
+      className="relative"
       style={{
         touchAction: "pan-y",
         transform: `translateX(${dx}px) rotate(${dx / 22}deg)${entering ? " scale(0.97)" : ""}`,
@@ -125,11 +125,11 @@ export default function SwipeCard({
       {/* labels that fade in while dragging */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 rounded-[22px] border-4"
-        style={{ borderColor: "var(--mint)", background: "rgba(22, 163, 74, 0.10)", opacity: rightAmt }}
+        className="pointer-events-none absolute inset-0 rounded-sheet border-4"
+        style={{ borderColor: "var(--mint)", background: "rgb(35 112 74 / 0.12)", opacity: rightAmt }}
       >
         <span
-          className="absolute left-5 top-5 rounded-xl border-4 px-3 py-1 font-display text-lg font-bold uppercase sm:text-xl"
+          className="absolute left-5 top-5 rounded-xl border-4 px-3 py-1 text-lg font-bold"
           style={{ borderColor: "var(--mint)", color: "var(--mint)", background: "#fff", transform: "rotate(-10deg)" }}
         >
           {rightLabel}
@@ -137,11 +137,11 @@ export default function SwipeCard({
       </div>
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 rounded-[22px] border-4"
-        style={{ borderColor: "var(--coral)", background: "rgba(229, 72, 77, 0.10)", opacity: leftAmt }}
+        className="pointer-events-none absolute inset-0 rounded-sheet border-4"
+        style={{ borderColor: "var(--coral)", background: "rgb(200 64 42 / 0.12)", opacity: leftAmt }}
       >
         <span
-          className="absolute right-5 top-5 rounded-xl border-4 px-3 py-1 font-display text-lg font-bold uppercase sm:text-xl"
+          className="absolute right-5 top-5 rounded-xl border-4 px-3 py-1 text-lg font-bold"
           style={{ borderColor: "var(--coral)", color: "var(--coral)", background: "#fff", transform: "rotate(10deg)" }}
         >
           {leftLabel}

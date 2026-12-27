@@ -753,9 +753,9 @@ declare
   v_clean text := regexp_replace(upper(coalesce(p_key, '')), '[^A-Z0-9]', '', 'g');
   v_sub public.subjects%rowtype;
 begin
-  select * into v_sub
-  from public.subjects
-  where regexp_replace(share_key, '[^A-Z0-9]', '', 'g') = v_clean;
+  select s.* into v_sub
+  from public.subjects s
+  where regexp_replace(s.share_key, '[^A-Z0-9]', '', 'g') = v_clean;
 
   if v_sub.id is null then
     return;
@@ -780,8 +780,9 @@ begin
     v_sub.name,
     v_sub.description,
     v_sub.share_enabled,
-    (select count(*) from public.library_entries where subject_id = v_sub.id),
-    (select username from public.profiles where id = v_sub.owner_id);
+    -- qualified: a bare "id" clashes with this function's own id column
+    (select count(*) from public.library_entries e where e.subject_id = v_sub.id),
+    (select p.username from public.profiles p where p.id = v_sub.owner_id);
 end $$;
 
 create or replace function public.regenerate_subject_share_key(p_subject uuid)

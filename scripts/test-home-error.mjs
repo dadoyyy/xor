@@ -70,14 +70,13 @@ await context.addCookies(
 );
 
 const page = await context.newPage();
+page.on('console', msg => console.log('BROWSER CONSOLE:', msg.type(), msg.text()));
+page.on('pageerror', err => console.log('PAGE ERROR:', err.message));
 await page.goto("http://localhost:3000/home", { waitUntil: "networkidle" });
 await page.waitForTimeout(2000);
 
-const errorText = await page.evaluate(() => {
-  const portal = document.querySelector("nextjs-portal");
-  if (!portal || !portal.shadowRoot) return "no portal shadow";
-  return portal.shadowRoot.innerHTML;
-});
-console.log("Portal shadow root HTML:", errorText);
+console.log("PAGE TITLE:", await page.title());
+const bodyText = await page.innerText("body");
+console.log("BODY SNIPPET:", bodyText.slice(0, 500));
 
 await browser.close();
