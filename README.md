@@ -55,6 +55,8 @@ npm run dev
 
 Open http://localhost:3000. Email sign-up works right away. Google sign-in needs step 6.
 
+To try the app without Supabase or a Gemini key, run `npm run dev:local`. It uses its own database on your computer.
+
 ### 4. Push to GitHub
 
 Create a new **empty** repository on GitHub (for example, `xor`). Then, in the project folder:
@@ -79,7 +81,7 @@ git push -u origin main
    - **Site URL:** your Vercel URL
    - **Redirect URLs:** add `https://YOUR-APP.vercel.app/**` and `http://localhost:3000/**`
 
-From now on, every `git push` redeploys the site automatically.
+From now on, every push to `main` redeploys the site automatically. On Vercel's free plan with a private repo, the newest commit must come from the Vercel account's owner. If someone else wrote the changes, open a pull request and let the owner merge it with **Create a merge commit**.
 
 ### 6. Turn on "Sign in with Google"
 
